@@ -118,9 +118,9 @@ public class DocumentTemplate
     private byte[] templateData;
 
     @Column(name = "mime_type",
-            length = 50)
+            length = 100)
     @Nullable
-    private String mimeType = "application/pdf";
+    private String mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
     @Basic(optional = false)
     @Column(name = "active",

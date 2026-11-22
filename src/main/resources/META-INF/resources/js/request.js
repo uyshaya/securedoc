@@ -226,6 +226,28 @@ function detailsLabel(suffix) {
   return detailsValue(suffix);
 }
 
+/* Mirrors RequestDetailView.getStreetAddress so the review step shows the
+   address exactly as it will print: "12 Mabini St., Purok 4", or
+   "Unit 3B, Mango Tower, Mabini St." when a building is given. */
+function formatStreetAddress(houseNumber, building, street, purok) {
+  const joinNonBlank = (separator, values) => values.filter(Boolean).join(separator);
+  const parts = building
+      ? [houseNumber, building, street]
+      : [joinNonBlank(' ', [houseNumber, street])];
+  parts.push(purok);
+  return joinNonBlank(', ', parts);
+}
+
+/* Review values are typed by the resident, so they go into innerHTML escaped. */
+function escapeHtml(text) {
+  return String(text)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+}
+
 /* ─ REVIEW STEP ─
    Called from the details-form p:commandButton oncomplete on success.
    Builds the review list from the just-submitted DOM (values were sent
@@ -245,6 +267,13 @@ function enterReviewScene() {
   const sexValue = detailsValue('fieldSex');
   const sexLabel = sexValue === 'M' ? 'Male' : sexValue === 'F' ? 'Female' : '—';
 
+  const streetAddress = formatStreetAddress(
+      detailsValue('fieldHouseNumber'),
+      detailsValue('fieldBuilding'),
+      detailsValue('fieldStreet'),
+      detailsValue('fieldPurok'));
+  const address = [streetAddress, detailsValue('fieldLocality')].filter(Boolean).join(', ') || '—';
+
   const purposeValue = detailsValue('fieldPurpose');
   const purposeDisplay = purposeValue === 'other'
       ? (detailsValue('fieldOtherPurpose') || '—')
@@ -255,6 +284,7 @@ function enterReviewScene() {
     { key: 'Full Name', value: fullName },
     { key: 'Date of Birth', value: formatDate(detailsValue('fieldDob')) },
     { key: 'Sex', value: sexLabel },
+    { key: 'Address', value: address },
     { key: 'Contact Number', value: detailsValue('fieldPhone') || '—' },
     { key: 'Email Address', value: detailsValue('fieldEmail') || '—' },
     { key: 'Purpose', value: purposeDisplay },
@@ -266,8 +296,8 @@ function enterReviewScene() {
   if (listNode) {
     listNode.innerHTML = rows.map(row => `
     <div class="review-item">
-      <span class="rv-key">${row.key}</span>
-      <span class="rv-val">${row.value}</span>
+      <span class="rv-key">${escapeHtml(row.key)}</span>
+      <span class="rv-val">${escapeHtml(row.value)}</span>
     </div>`).join('');
   }
 

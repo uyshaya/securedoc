@@ -5,6 +5,7 @@ import com.oppshan.securedoc.dto.DocumentTemplateView;
 import com.oppshan.securedoc.exception.BusinessException;
 import com.oppshan.securedoc.model.DocumentTemplate;
 import com.oppshan.securedoc.service.TemplateManagementService;
+import com.oppshan.securedoc.service.TemplatePlaceholder;
 import jakarta.annotation.Nullable;
 import jakarta.annotation.PostConstruct;
 import jakarta.faces.application.FacesMessage;
@@ -113,12 +114,10 @@ public class TemplateManagementBean implements Serializable {
             return;
         }
 
+        // Format is validated by the service from the file's own bytes, since
+        // the browser-supplied content type is unreliable for .docx; the
+        // declared type is passed only for logging.
         final var mimeType = newFile.getContentType();
-        if (mimeType != null && !mimeType.equals("application/pdf")) {
-            logger.debugf("Rejected template upload -- only PDFs are accepted (got %s)", mimeType);
-            facesContext.addMessage(null, error(i18n.get("template.upload.pdf.only")));
-            return;
-        }
 
         try {
             templateManagementService.createTemplate(organizationId, newName, newDescription, newDocType, data, mimeType);
@@ -192,6 +191,14 @@ public class TemplateManagementBean implements Serializable {
 
     public List<DocumentTemplateView> getTemplates() {
         return templates;
+    }
+
+    /**
+     * The markers a template may use, shown in the authoring note under the
+     * file picker so it can't drift from what upload validation accepts.
+     */
+    public String getSupportedMarkers() {
+        return TemplatePlaceholder.tokenVocabulary();
     }
 
     @Nullable

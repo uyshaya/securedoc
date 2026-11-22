@@ -58,14 +58,27 @@
                                   value="#{templateManagementBean.newFile}"
                                   mode="simple"
                                   skinSimple="true"
-                                  accept="application/pdf,.pdf"
+                                  accept="application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx"
                                   chooseIcon="pi pi-cloud-upload"
-                                  label="#{msg['template.button.choose.pdf']}"/>
+                                  label="#{msg['template.button.choose.file']}"/>
                     <p:commandButton value="#{msg['template.button.save']}"
                                      icon="pi pi-save"
                                      action="#{templateManagementBean.upload}"
                                      ajax="false"
                                      styleClass="btn-template-primary"/>
+
+                    <div class="template-upload-note">
+                        <p class="template-upload-note-title">#{msg['template.upload.note.title']}</p>
+                        <ul>
+                            <li>
+                                #{msg['template.upload.note.markers']}
+                                <code>#{templateManagementBean.supportedMarkers}</code>
+                            </li>
+                            <li>#{msg['template.upload.note.lines']}</li>
+                            <li>#{msg['template.upload.note.underline']}</li>
+                            <li>#{msg['template.upload.note.blanks']}</li>
+                        </ul>
+                    </div>
                 </f:facet>
             </p:card>
         </h:form>

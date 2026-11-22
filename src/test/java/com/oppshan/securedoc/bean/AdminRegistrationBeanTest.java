@@ -118,6 +118,28 @@ class AdminRegistrationBeanTest {
     }
 
     @Test
+    void shouldPinOrganizationOnReadWhenViewActionDidNotRun() {
+        // A postback skips the view action; the banner still has to find the office.
+        bean.setUrlSlug(TENANT_SLUG);
+
+        assertThat(bean.getPinnedOrganization(), is(tenantView()));
+    }
+
+    @Test
+    void shouldRegisterOnPostbackWhereOnlyTheSlugSurvived() throws IOException {
+        // On submit the slug arrives through the form's hidden input alone --
+        // register() has to re-resolve the tenant from it.
+        bean.setUrlSlug(TENANT_SLUG);
+        primeAllFieldsValid();
+        given(authService.emailTakenInOrganization(anyString(), any(UUID.class))).willReturn(false);
+
+        final var outcome = bean.register();
+
+        assertThat(outcome, is(nullValue()));
+        verify(externalContext).redirect("/admin/" + TENANT_SLUG + "/login.xhtml?registered=1");
+    }
+
+    @Test
     void shouldRejectRegisterWhenTenantNotPinned() throws IOException {
         primeAllFieldsValid();
         // No view-action firing -- pinnedOrganization stays null.

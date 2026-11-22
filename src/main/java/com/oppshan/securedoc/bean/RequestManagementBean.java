@@ -1,5 +1,6 @@
 package com.oppshan.securedoc.bean;
 
+import com.oppshan.securedoc.common.I18n;
 import com.oppshan.securedoc.dto.RequestAdminView;
 import com.oppshan.securedoc.dto.RequestDetailView;
 import com.oppshan.securedoc.dto.ResidentView;
@@ -10,6 +11,8 @@ import com.oppshan.securedoc.service.RequestService;
 import com.oppshan.securedoc.service.ResidentDirectoryService;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Nullable;
+import jakarta.faces.application.FacesMessage;
+import jakarta.faces.context.FacesContext;
 import jakarta.faces.model.SelectItem;
 import jakarta.faces.view.ViewScoped;
 import jakarta.inject.Inject;
@@ -33,8 +36,13 @@ public class RequestManagementBean implements Serializable {
     @Serial
     private static final long serialVersionUID = 8273619482736182937L;
 
+    static final String REJECT_NOTE_CLIENT_ID = "detailForm:rejectNote";
+
     @Inject
     RequestService service;
+
+    @Inject
+    I18n i18n;
 
     @Inject
     DocumentService documentService;
@@ -131,11 +139,38 @@ public class RequestManagementBean implements Serializable {
     }
 
     /**
-     * Stub -- {@link #rejectNote} is captured and will be persisted as
-     * {@code request_note} once the state-change service method is wired.
+     * Rejects the selected request: stores {@link #rejectNote} as
+     * {@code request_note}, stamps {@code processed_by}, flips the request
+     * to REJECTED, and emails the resident with the note in the body.
+     * See {@link RequestService#rejectRequest}.
+     *
+     * <p>The note is required because it is the reason the resident reads
+     * in the email. A blank note attaches an error to the textarea and
+     * flags validation failed so the sidebar's {@code oncomplete} keeps it
+     * open.
      */
     public void reject() {
-        // TODO: set status REJECTED, persist rejectNote as request_note, stamp processed_by, refresh list.
+        if (selectedRequest == null) {
+            return;
+        }
+        if (rejectNote == null || rejectNote.isBlank()) {
+            final var facesContext = FacesContext.getCurrentInstance();
+            facesContext.addMessage(REJECT_NOTE_CLIENT_ID, new FacesMessage(
+                    FacesMessage.SEVERITY_ERROR,
+                    i18n.get("admin.requests.detail.rejectNote.required"),
+                    null));
+            facesContext.validationFailed();
+            return;
+        }
+        final var rejected = service.rejectRequest(
+                selectedRequest.getId(),
+                organizationBean.getActiveId(),
+                adminAuthBean.getAuthenticatedId(),
+                rejectNote);
+        if (rejected) {
+            requestList = service.listForOrganization(organizationBean.getActiveId());
+        }
+        closeDetail();
     }
 
     @Nullable

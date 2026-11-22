@@ -16,8 +16,9 @@ import java.io.Serial;
 import java.util.UUID;
 
 /**
- * Streams a {@code document_templates.template_data} blob inline so the
- * admin's browser can render it (PDF viewer in a new tab). Tenant
+ * Streams a template preview to the admin's browser: the Word template
+ * rendered to PDF and shown inline in a new tab, or the raw {@code .docx} as
+ * a download when it couldn't be rendered. Tenant
  * isolation: the servlet only releases bytes for templates that belong
  * to the caller's currently-active organization, looked up from the
  * session-scoped {@link OrganizationBean}.
@@ -31,7 +32,9 @@ public class TemplatePreviewServlet extends HttpServlet {
     @Serial
     private static final long serialVersionUID = 3677297042944447303L;
 
-    private static final String DEFAULT_MIME_TYPE = "application/pdf";
+    private static final String MIME_PDF = "application/pdf";
+
+    private static final String DEFAULT_MIME_TYPE = "application/octet-stream";
 
     private final TemplateManagementService templateManagementService;
 
@@ -88,12 +91,16 @@ public class TemplatePreviewServlet extends HttpServlet {
 
         logger.debugf("Streaming %d bytes of template %s preview to organization %s",
                 content.data().length, templateId, organizationId);
+        final var isPdf = MIME_PDF.equals(content.mimeType());
         response.setContentType(content.mimeType() == null ? DEFAULT_MIME_TYPE : content.mimeType());
         response.setContentLength(content.data().length);
         final var safeFileName = content.fileName() == null
-                ? "template.pdf"
+                ? "template"
                 : content.fileName().replace("\"", "");
-        response.setHeader("Content-Disposition", "inline; filename=\"" + safeFileName + ".pdf\"");
+        final var disposition = isPdf ? "inline" : "attachment";
+        final var extension = isPdf ? ".pdf" : ".docx";
+        response.setHeader("Content-Disposition",
+                disposition + "; filename=\"" + safeFileName + extension + "\"");
         response.setHeader("X-Content-Type-Options", "nosniff");
         response.getOutputStream().write(content.data());
         response.getOutputStream().flush();

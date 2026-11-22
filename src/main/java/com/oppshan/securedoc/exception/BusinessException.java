@@ -129,8 +129,20 @@ public class BusinessException extends RuntimeException {
         return new BusinessException(MessageCode.TEMPLATE_UPLOAD_READ_FAILED, cause, detail);
     }
 
-    public static BusinessException templateUploadPdfOnly() {
-        return new BusinessException(MessageCode.TEMPLATE_UPLOAD_PDF_ONLY);
+    public static BusinessException templateUploadUnsupportedFormat() {
+        return new BusinessException(MessageCode.TEMPLATE_UPLOAD_UNSUPPORTED_FORMAT);
+    }
+
+    public static BusinessException templateUploadUnreadableDocx() {
+        return new BusinessException(MessageCode.TEMPLATE_UPLOAD_UNREADABLE_DOCX);
+    }
+
+    public static BusinessException templateUploadNoMarkers(Object tokenVocabulary) {
+        return new BusinessException(MessageCode.TEMPLATE_UPLOAD_NO_MARKERS, tokenVocabulary);
+    }
+
+    public static BusinessException templateUploadUnknownMarkers(Object unknownTokens, Object tokenVocabulary) {
+        return new BusinessException(MessageCode.TEMPLATE_UPLOAD_UNKNOWN_MARKERS, unknownTokens, tokenVocabulary);
     }
 
     public static BusinessException templateUploadSaveFailed(Throwable cause, Object detail) {

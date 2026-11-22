@@ -12,8 +12,11 @@ import jakarta.persistence.EntityManager;
 import jakarta.transaction.Transactional;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -38,6 +41,8 @@ class TemplateManagementServiceTest {
 
     @Inject
     EntityManager entityManager;
+
+    private static final String MIME_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
     @Test
     @Transactional
@@ -68,7 +73,7 @@ class TemplateManagementServiceTest {
     @Transactional
     void shouldCreateTemplatePersistingRowWithActiveDefault() {
         final var organization = seedOrganization("TPL-NEW-");
-        final var payload = "%PDF-1.4 placeholder".getBytes(StandardCharsets.UTF_8);
+        final var payload = docxWithText("Name: {{residentName}}, Ref: {{referenceNumber}}");
 
         final var view = templateManagementService.createTemplate(
                 organization.getId(),
@@ -76,7 +81,7 @@ class TemplateManagementServiceTest {
                 "Standard clearance",
                 DocumentTemplate.DocType.BARANGAY_CLEARANCE,
                 payload,
-                "application/pdf");
+                "application/octet-stream");
 
         assertThat(view.getId(), is(notNullValue()));
         assertThat(view.getName(), is("Barangay Clearance"));
@@ -90,14 +95,32 @@ class TemplateManagementServiceTest {
         assertThat(reloaded, is(notNullValue()));
         assertThat(reloaded.isActive(), is(true));
         assertThat(reloaded.getOrganization().getId(), is(organization.getId()));
-        assertThat(reloaded.getMimeType(), is("application/pdf"));
+        assertThat(reloaded.getMimeType(), is(MIME_DOCX));
+    }
+
+    @Test
+    @Transactional
+    void shouldRejectPdfTemplateUpload() {
+        final var organization = seedOrganization("TPL-PDF-");
+        final var payload = "%PDF-1.7 Name: {{residentName}}".getBytes(StandardCharsets.UTF_8);
+
+        final var raised = assertThrows(BusinessException.class,
+                () -> templateManagementService.createTemplate(
+                        organization.getId(),
+                        "PDF Template",
+                        null,
+                        DocumentTemplate.DocType.BARANGAY_CLEARANCE,
+                        payload,
+                        "application/pdf"));
+
+        assertThat(raised.getMessageCode(), is(MessageCode.TEMPLATE_UPLOAD_UNSUPPORTED_FORMAT));
     }
 
     @Test
     @Transactional
     void shouldRaiseUnknownOrganizationWhenCreatingTemplateWithMissingOrg() {
         final var missingId = UUID.randomUUID();
-        final var payload = "%PDF".getBytes(StandardCharsets.UTF_8);
+        final var payload = docxWithText("Name: {{residentName}}");
 
         final var raised = assertThrows(BusinessException.class,
                 () -> templateManagementService.createTemplate(
@@ -106,9 +129,47 @@ class TemplateManagementServiceTest {
                         null,
                         DocumentTemplate.DocType.BARANGAY_CLEARANCE,
                         payload,
-                        "application/pdf"));
+                        MIME_DOCX));
 
         assertThat(raised.getMessageCode(), is(MessageCode.TEMPLATE_UNKNOWN_ORGANIZATION));
+    }
+
+    @Test
+    @Transactional
+    void shouldRejectTemplateWithNoMarkers() {
+        final var organization = seedOrganization("TPL-NOMARK-");
+        // A fill-in-the-blank certificate (underscores, no {{token}} markers)
+        // would issue documents with nothing filled in -- reject at upload.
+        final var payload = docxWithText("This is to certify that ______________, a resident.");
+
+        final var raised = assertThrows(BusinessException.class,
+                () -> templateManagementService.createTemplate(
+                        organization.getId(),
+                        "Blank Certificate",
+                        null,
+                        DocumentTemplate.DocType.BARANGAY_CLEARANCE,
+                        payload,
+                        MIME_DOCX));
+
+        assertThat(raised.getMessageCode(), is(MessageCode.TEMPLATE_UPLOAD_NO_MARKERS));
+    }
+
+    @Test
+    @Transactional
+    void shouldRejectTemplateWithUnknownMarker() {
+        final var organization = seedOrganization("TPL-BADMARK-");
+        final var payload = docxWithText("Name: {{residentName}}, Nickname: {{nickname}}");
+
+        final var raised = assertThrows(BusinessException.class,
+                () -> templateManagementService.createTemplate(
+                        organization.getId(),
+                        "Bad Marker Template",
+                        null,
+                        DocumentTemplate.DocType.BARANGAY_CLEARANCE,
+                        payload,
+                        MIME_DOCX));
+
+        assertThat(raised.getMessageCode(), is(MessageCode.TEMPLATE_UPLOAD_UNKNOWN_MARKERS));
     }
 
     @Test
@@ -153,10 +214,31 @@ class TemplateManagementServiceTest {
 
         final var view = templateManagementService.loadForPreview(organization.getId(), template.getId());
 
+        // The .docx renders to PDF when LibreOffice is installed and comes back
+        // as-is otherwise, so only the format-independent fields are asserted.
         assertThat(view, is(notNullValue()));
         assertThat(view.fileName(), is("Preview Me"));
-        assertThat(view.mimeType(), is("application/pdf"));
         assertThat(view.data().length > 0, is(true));
+    }
+
+    @Test
+    @Transactional
+    void shouldLoadLegacyPdfTemplateForPreviewUnchanged() {
+        final var organization = seedOrganization("TPL-PRV-PDF-");
+        final var template = new DocumentTemplate()
+                .setOrganization(organization)
+                .setDocType(DocumentTemplate.DocType.BARANGAY_CLEARANCE)
+                .setName("Legacy PDF")
+                .setTemplateData("%PDF placeholder".getBytes(StandardCharsets.UTF_8))
+                .setMimeType("application/pdf")
+                .setActive(true);
+        entityManager.persist(template);
+        entityManager.flush();
+
+        final var view = templateManagementService.loadForPreview(organization.getId(), template.getId());
+
+        assertThat(view, is(notNullValue()));
+        assertThat(view.mimeType(), is("application/pdf"));
     }
 
     @Test
@@ -170,6 +252,32 @@ class TemplateManagementServiceTest {
         final var view = templateManagementService.loadForPreview(otherOrg.getId(), template.getId());
 
         assertThat(view, is(nullValue()));
+    }
+
+    /**
+     * Builds a minimal one-paragraph {@code .docx} containing {@code lineText}
+     * so upload-time marker validation has real, parseable bytes to scan.
+     */
+    private static byte[] docxWithText(String lineText) {
+        final var documentXml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                + "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">"
+                + "<w:body><w:p><w:r><w:t>" + lineText + "</w:t></w:r></w:p></w:body></w:document>";
+        try (final var output = new ByteArrayOutputStream();
+             final var zip = new ZipOutputStream(output)) {
+            writeEntry(zip, "[Content_Types].xml",
+                    "<?xml version=\"1.0\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"/>");
+            writeEntry(zip, "word/document.xml", documentXml);
+            zip.finish();
+            return output.toByteArray();
+        } catch (Exception failure) {
+            throw new IllegalStateException("Failed to build test docx", failure);
+        }
+    }
+
+    private static void writeEntry(ZipOutputStream zip, String name, String content) throws Exception {
+        zip.putNextEntry(new ZipEntry(name));
+        zip.write(content.getBytes(StandardCharsets.UTF_8));
+        zip.closeEntry();
     }
 
     private Organization seedOrganization(String codePrefix) {
@@ -188,8 +296,8 @@ class TemplateManagementServiceTest {
                 .setOrganization(organization)
                 .setDocType(DocumentTemplate.DocType.BARANGAY_CLEARANCE)
                 .setName(name)
-                .setTemplateData("%PDF placeholder".getBytes(StandardCharsets.UTF_8))
-                .setMimeType("application/pdf")
+                .setTemplateData(docxWithText("Name: {{residentName}}"))
+                .setMimeType(MIME_DOCX)
                 .setActive(active);
         entityManager.persist(template);
         // Flush so the stateless-session Jakarta Data repos see the row.

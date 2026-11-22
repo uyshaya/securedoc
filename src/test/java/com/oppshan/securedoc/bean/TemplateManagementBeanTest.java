@@ -42,6 +42,8 @@ import static org.mockito.Mockito.never;
 @MockitoSettings(strictness = Strictness.LENIENT)
 class TemplateManagementBeanTest {
 
+    private static final String MIME_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
     @Mock
     private TemplateManagementService templateService;
 
@@ -107,8 +109,8 @@ class TemplateManagementBeanTest {
         bean.setNewDescription("Standard");
         bean.setNewDocType(DocumentTemplate.DocType.BARANGAY_CLEARANCE);
         given(uploadedFile.getSize()).willReturn(1024L);
-        given(uploadedFile.getContentType()).willReturn("application/pdf");
-        given(uploadedFile.getContent()).willReturn("%PDF".getBytes(StandardCharsets.UTF_8));
+        given(uploadedFile.getContentType()).willReturn(MIME_DOCX);
+        given(uploadedFile.getContent()).willReturn("PK".getBytes(StandardCharsets.UTF_8));
         bean.setNewFile(uploadedFile);
 
         bean.upload();
@@ -119,7 +121,7 @@ class TemplateManagementBeanTest {
                 eq("Standard"),
                 eq(DocumentTemplate.DocType.BARANGAY_CLEARANCE),
                 any(byte[].class),
-                eq("application/pdf"));
+                eq(MIME_DOCX));
     }
 
     @Test
@@ -171,18 +173,21 @@ class TemplateManagementBeanTest {
     }
 
     @Test
-    void shouldRejectUploadWhenMimeTypeIsNotPdf() throws Exception {
+    void shouldSurfaceUnsupportedFormatWhenServiceRejectsNonDocx() throws Exception {
         bean.setNewName("Some Template");
         bean.setNewDocType(DocumentTemplate.DocType.BARANGAY_CLEARANCE);
         given(uploadedFile.getSize()).willReturn(1024L);
-        given(uploadedFile.getContentType()).willReturn("application/zip");
-        given(uploadedFile.getContent()).willReturn(new byte[]{1, 2, 3});
+        given(uploadedFile.getContentType()).willReturn("application/pdf");
+        given(uploadedFile.getContent()).willReturn("%PDF".getBytes(StandardCharsets.UTF_8));
         bean.setNewFile(uploadedFile);
+        willThrow(BusinessException.templateUploadUnsupportedFormat())
+                .given(templateService).createTemplate(any(), anyString(), any(),
+                        any(DocumentTemplate.DocType.class), any(byte[].class), anyString());
 
         bean.upload();
 
         assertThat(capturedMessages.getFirst().getSummary(),
-                containsString("template.upload.pdf.only"));
+                containsString("template.upload.unsupported.format"));
     }
 
     @Test

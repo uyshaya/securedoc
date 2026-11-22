@@ -69,11 +69,14 @@ public interface RequestRepository
                 r.id, r.referenceNumber, r.status,
                 r.purpose, r.otherPurpose, r.requestNote,
                 r.createdAt, r.lastModifiedAt,
+                o.id, o.name,
                 t.id, t.name,
                 rq.firstName, rq.middleName, rq.lastName, rq.email,
                 rq.sex, rq.dateOfBirth, rq.contactNumber,
+                rq.houseNumber, rq.building, rq.street, rq.purok,
                 rq.idType, rq.idImageData)
             FROM Request r
+            JOIN r.organization o
             JOIN r.template t
             JOIN r.requester rq
             WHERE r.id = :id AND r.organization.id = :organizationId

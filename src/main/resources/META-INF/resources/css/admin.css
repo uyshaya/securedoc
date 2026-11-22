@@ -756,7 +756,36 @@ html, body {
     flex-wrap: wrap;
 }
 
-/* Match the file picker's "Choose PDF" button to the Save button */
+/* Authoring rules for .docx templates, on its own row below the picker */
+.template-upload-note {
+    flex-basis: 100%;
+    background: var(--field-bg);
+    border: 0.5px solid var(--border-soft);
+    border-radius: var(--r-sm);
+    padding: 12px 16px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--tx-2);
+}
+
+.template-upload-note-title {
+    font-weight: 600;
+    color: var(--navy);
+    margin-bottom: 4px;
+}
+
+.template-upload-note ul {
+    padding-left: 18px;
+}
+
+.template-upload-note code {
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 11px;
+    color: var(--tx-1);
+    overflow-wrap: anywhere;
+}
+
+/* Match the file picker's "Choose Word file" button to the Save button */
 .template-upload-card .ui-fileupload,
 .template-upload-card .ui-fileupload-simple,
 .template-upload-card .ui-fileupload-simple .ui-button,

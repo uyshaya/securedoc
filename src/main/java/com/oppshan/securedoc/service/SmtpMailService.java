@@ -1,6 +1,7 @@
 package com.oppshan.securedoc.service;
 
 import com.oppshan.securedoc.common.I18n;
+import com.oppshan.securedoc.dto.RequestDetailView;
 import io.quarkus.mailer.Mail;
 import io.quarkus.mailer.Mailer;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -52,5 +53,20 @@ public class SmtpMailService implements MailService {
         final var body = i18n.get("mail.resident.otp.body", code);
         mailer.send(Mail.withText(email, subject, body));
         logger.debugf("Dispatched resident OTP email to %s", email);
+    }
+
+    @Override
+    public void sendRequestRejected(RequestDetailView request, String rejectNote) {
+        final var email = request.getEmail();
+        logger.tracef("Sending request-rejected email for %s to %s", request.getReferenceNumber(), email);
+        final var subject = i18n.get("mail.request.rejected.subject", request.getDocumentName());
+        final var body = i18n.get("mail.request.rejected.body",
+                request.getFirstName(),
+                request.getDocumentName(),
+                request.getOrganizationName(),
+                request.getReferenceNumber(),
+                rejectNote);
+        mailer.send(Mail.withText(email, subject, body));
+        logger.debugf("Dispatched request-rejected email for %s to %s", request.getReferenceNumber(), email);
     }
 }

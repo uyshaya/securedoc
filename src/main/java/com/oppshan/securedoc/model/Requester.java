@@ -105,6 +105,28 @@ public class Requester
     @Nullable
     private String contactNumber;
 
+    // Street-level address only. Barangay and city come from the request's
+    // organization, so they are never stored on the requester.
+    @Column(name = "house_number",
+            length = 50)
+    @Nullable
+    private String houseNumber;
+
+    @Column(name = "building",
+            length = 100)
+    @Nullable
+    private String building;
+
+    @Column(name = "street",
+            length = 150)
+    @Nullable
+    private String street;
+
+    @Column(name = "purok",
+            length = 100)
+    @Nullable
+    private String purok;
+
     @Column(name = "id_type",
             length = 50)
     @Nullable
@@ -214,6 +236,46 @@ public class Requester
     }
 
     @Nullable
+    public String getHouseNumber() {
+        return houseNumber;
+    }
+
+    public Requester setHouseNumber(@Nullable String houseNumber) {
+        this.houseNumber = houseNumber;
+        return this;
+    }
+
+    @Nullable
+    public String getBuilding() {
+        return building;
+    }
+
+    public Requester setBuilding(@Nullable String building) {
+        this.building = building;
+        return this;
+    }
+
+    @Nullable
+    public String getStreet() {
+        return street;
+    }
+
+    public Requester setStreet(@Nullable String street) {
+        this.street = street;
+        return this;
+    }
+
+    @Nullable
+    public String getPurok() {
+        return purok;
+    }
+
+    public Requester setPurok(@Nullable String purok) {
+        this.purok = purok;
+        return this;
+    }
+
+    @Nullable
     public String getIdType() {
         return idType;
     }
@@ -273,6 +335,10 @@ public class Requester
                Objects.equals(sex, that.sex) &&
                Objects.equals(dateOfBirth, that.dateOfBirth) &&
                Objects.equals(contactNumber, that.contactNumber) &&
+               Objects.equals(houseNumber, that.houseNumber) &&
+               Objects.equals(building, that.building) &&
+               Objects.equals(street, that.street) &&
+               Objects.equals(purok, that.purok) &&
                Objects.equals(idType, that.idType) &&
                Objects.equals(createdAt, that.createdAt) &&
                Objects.equals(lastModifiedAt, that.lastModifiedAt);
@@ -289,6 +355,10 @@ public class Requester
                 sex,
                 dateOfBirth,
                 contactNumber,
+                houseNumber,
+                building,
+                street,
+                purok,
                 idType,
                 createdAt,
                 lastModifiedAt

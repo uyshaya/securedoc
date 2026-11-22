@@ -22,9 +22,10 @@ import java.io.IOException;
  * row with {@code active = false}.
  *
  * <p>The organization is pinned by the URL slug rather than picked from a
- * dropdown -- the view-action {@link #initRegisterFromUrl()} resolves
- * {@code <f:viewParam name="slug">} into {@link #pinnedOrganization}
- * before the form renders.
+ * dropdown: {@code <f:viewParam name="slug">} feeds {@link #urlSlug}, which
+ * {@link #resolvePinnedOrganization()} turns into {@link #pinnedOrganization}.
+ * The bean is request-scoped, so every request -- initial GET, failed-validation
+ * re-render, and the submit postback alike -- has to resolve the tenant again.
  *
  * <p>An admin must approve the account (flip the flag) before sign-in
  * is allowed; that's enforced in {@code AdminAuthBean.signIn}.
@@ -64,13 +65,28 @@ public class AdminRegistrationBean {
 
     /**
      * Resolves the {@code <f:viewParam name="slug">} into an
-     * {@link OrganizationView} and caches it for {@link #register()}.
+     * {@link OrganizationView} and caches it for the render pass.
      * The filter has already validated the slug before this fires, so a
      * blank or unresolvable slug here is defensive only.
      */
     public void initRegisterFromUrl() {
+        resolvePinnedOrganization();
+    }
+
+    /**
+     * Populates {@link #pinnedOrganization} from {@link #urlSlug}, at most one
+     * lookup per request. Postbacks never run the view action, so the slug
+     * reaches them only through the form's hidden {@code slug} input, which
+     * {@code <f:viewParam>} re-applies during update-model -- the tenant has
+     * to be resolved from it again on every postback.
+     */
+    private void resolvePinnedOrganization() {
         if (urlSlug == null || urlSlug.isBlank()) {
             this.pinnedOrganization = null;
+            return;
+        }
+
+        if (pinnedOrganization != null && urlSlug.equals(pinnedOrganization.getCode())) {
             return;
         }
 
@@ -85,6 +101,7 @@ public class AdminRegistrationBean {
         final var facesContext = FacesContext.getCurrentInstance();
         final var orgLabelLower = system.getOrgLabelLower();
 
+        resolvePinnedOrganization();
         if (pinnedOrganization == null) {
             logger.debugf("Rejected registration for %s -- no tenant pinned from URL slug", email);
             facesContext.addMessage(null, error(i18n.get("auth.tenant.missing")));
@@ -161,7 +178,13 @@ public class AdminRegistrationBean {
         this.urlSlug = urlSlug;
     }
 
+    /**
+     * Resolves on read so the pinned-office banner still renders on a
+     * postback that failed field validation -- that skips invoke-application,
+     * so nothing else would have resolved the tenant for the render pass.
+     */
     public OrganizationView getPinnedOrganization() {
+        resolvePinnedOrganization();
         return pinnedOrganization;
     }
 

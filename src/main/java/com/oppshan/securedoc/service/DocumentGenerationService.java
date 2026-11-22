@@ -23,18 +23,17 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Generates the PDF bytes for an issued document. When the request has a
- * template attached, loads its bytes and asks {@link TemplateMarkerRenderer}
- * to fill any {@code {{tokenName}}} markers with values projected from
- * {@link RequestDetailView}; the result is the "official document PDF"
- * persisted by {@link DocumentService} and streamed by
- * {@code RequestDocumentServlet}. When the template is missing (deleted, or
- * a request created before templates were required) falls back to the
- * historical blank-page DRAFT so approve never 500s. Templates with zero
- * markers pass through unchanged.
+ * Generates the PDF bytes for an issued document. Templates are Word
+ * {@code .docx} files: {@link DocxMarkerSubstitutor} fills the
+ * {@code {{tokenName}}} markers with values projected from
+ * {@link RequestDetailView} so long values reflow the surrounding text, then
+ * {@link LibreOfficeConverter} renders the filled document to PDF. The PDF is
+ * the "official document" persisted by {@link DocumentService} and streamed
+ * by {@code RequestDocumentServlet} -- residents never receive the editable
+ * Word file. When the template is missing, not a {@code .docx}, or LibreOffice
+ * fails, falls back to the blank-page DRAFT so approve never 500s.
  *
- * <p>Future work: QR stamping, SHA-256 + ECDSA signing, address-on-Requester so the
- * {@code residentAddress} token has a value source.
+ * <p>Future work: QR stamping, SHA-256 + ECDSA signing.
  */
 @ApplicationScoped
 public class DocumentGenerationService {
@@ -56,18 +55,28 @@ public class DocumentGenerationService {
     private static final float LINE_GAP = 20f;
     private static final float SECTION_GAP = 14f;
 
+    static final String MIME_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
     private final DocumentTemplateRepository templateRepository;
 
-    private final TemplateMarkerRenderer markerRenderer;
+    private final DocxMarkerSubstitutor docxSubstitutor;
+
+    private final LibreOfficeConverter libreOfficeConverter;
+
+    private final ResidentDirectoryService residentDirectory;
 
     private final Logger logger;
 
     @Inject
     public DocumentGenerationService(DocumentTemplateRepository templateRepository,
-                                     TemplateMarkerRenderer markerRenderer,
+                                     DocxMarkerSubstitutor docxSubstitutor,
+                                     LibreOfficeConverter libreOfficeConverter,
+                                     ResidentDirectoryService residentDirectory,
                                      Logger logger) {
         this.templateRepository = templateRepository;
-        this.markerRenderer = markerRenderer;
+        this.docxSubstitutor = docxSubstitutor;
+        this.libreOfficeConverter = libreOfficeConverter;
+        this.residentDirectory = residentDirectory;
         this.logger = logger;
     }
 
@@ -79,12 +88,7 @@ public class DocumentGenerationService {
             if (template != null) {
                 final var templateBytes = template.getTemplateData();
                 if (templateBytes != null && templateBytes.length > 0) {
-                    final var result = markerRenderer.renderFilled(templateBytes, buildValueMap(request));
-                    logger.debugf("Rendered document for request %s (%d markers, %d substituted)",
-                            request.getReferenceNumber(),
-                            result.markersFound(),
-                            result.markersSubstituted());
-                    return result.bytes();
+                    return renderFromTemplate(request, template.getMimeType(), templateBytes);
                 }
             }
             logger.warnf("Template %s for request %s is unavailable -- falling back to DRAFT",
@@ -93,15 +97,66 @@ public class DocumentGenerationService {
         return generateFallbackDraft(request);
     }
 
-    static Map<String, String> buildValueMap(RequestDetailView detail) {
+    /**
+     * Fills a Word {@code .docx} template with the request's values and
+     * renders it to PDF with LibreOffice. A template stored in any other
+     * format, or a conversion failure (e.g. LibreOffice not installed), falls
+     * back to the draft PDF rather than failing issuance.
+     */
+    private byte[] renderFromTemplate(RequestDetailView request, String mimeType, byte[] templateBytes) {
+        if (!MIME_DOCX.equals(mimeType)) {
+            logger.warnf("Template for request %s is %s, not a Word document -- falling back to DRAFT",
+                    request.getReferenceNumber(), mimeType);
+            return generateFallbackDraft(request);
+        }
+
+        try {
+            final var filledDocx = docxSubstitutor.substitute(templateBytes, buildValueMap(request));
+            final var pdfBytes = libreOfficeConverter.convertToPdf(filledDocx);
+            logger.debugf("Rendered docx template for request %s (%d bytes PDF)",
+                    request.getReferenceNumber(), pdfBytes.length);
+            return pdfBytes;
+        } catch (RuntimeException failure) {
+            logger.warnf(failure, "docx render failed for request %s -- falling back to DRAFT",
+                    request.getReferenceNumber());
+            return generateFallbackDraft(request);
+        }
+    }
+
+    Map<String, String> buildValueMap(RequestDetailView detail) {
         final Map<String, String> values = new HashMap<>();
         putIfNotBlank(values, TemplatePlaceholder.RESIDENT_NAME.token(), detail.getFullName());
         putIfNotBlank(values, TemplatePlaceholder.REFERENCE_NUMBER.token(), detail.getReferenceNumber());
         putIfNotBlank(values, TemplatePlaceholder.DATE_ISSUED.token(), ISSUED_AT_FORMATTER.format(Instant.now()));
         putIfNotBlank(values, TemplatePlaceholder.REQUEST_REASON.token(), purposeOf(detail));
         putIfNotBlank(values, TemplatePlaceholder.DOCUMENT_NAME.token(), detail.getDocumentName());
-        // RESIDENT_ADDRESS + ORGANIZATION_NAME deferred -- see TemplatePlaceholder javadoc.
+        putIfNotBlank(values, TemplatePlaceholder.ORGANIZATION_NAME.token(), detail.getOrganizationName());
+        putResidentAddress(values, detail);
         return values;
+    }
+
+    /**
+     * Fills {@code residentAddress} with the street-level address the resident
+     * typed, which staff checked against the masterlist before approving --
+     * the same way name and birth date come from the submission. Requests
+     * submitted before the address was collected fall back to the masterlist
+     * row; a miss there leaves the marker visible, a deliberate signal that
+     * the data is missing.
+     */
+    private void putResidentAddress(Map<String, String> values, RequestDetailView detail) {
+        final var token = TemplatePlaceholder.RESIDENT_ADDRESS.token();
+        final var streetAddress = detail.getStreetAddress();
+        if (!streetAddress.isBlank()) {
+            values.put(token, streetAddress);
+            return;
+        }
+
+        residentDirectory.findMatchForRequester(
+                        detail.getOrganizationId(),
+                        detail.getFirstName(),
+                        detail.getLastName(),
+                        detail.getDateOfBirth())
+                .ifPresent(resident -> putIfNotBlank(values, token, resident.getAddress()));
     }
 
     private static void putIfNotBlank(Map<String, String> values, String key, String value) {

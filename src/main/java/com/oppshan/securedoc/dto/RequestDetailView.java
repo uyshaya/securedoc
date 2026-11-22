@@ -9,8 +9,12 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Full single-row projection for the staff-facing request detail sidebar
@@ -45,6 +49,8 @@ public class RequestDetailView implements Serializable {
     private String requestNote;
     private Instant createdAt;
     private Instant lastModifiedAt;
+    private UUID organizationId;
+    private String organizationName;
     private UUID templateId;
     private String documentName;
     private String firstName;
@@ -56,6 +62,14 @@ public class RequestDetailView implements Serializable {
     private LocalDate dateOfBirth;
     @Nullable
     private String contactNumber;
+    @Nullable
+    private String houseNumber;
+    @Nullable
+    private String building;
+    @Nullable
+    private String street;
+    @Nullable
+    private String purok;
     @Nullable
     private String idType;
     @Nullable
@@ -72,6 +86,8 @@ public class RequestDetailView implements Serializable {
                              @Nullable String requestNote,
                              Instant createdAt,
                              Instant lastModifiedAt,
+                             UUID organizationId,
+                             String organizationName,
                              UUID templateId,
                              String documentName,
                              String firstName,
@@ -81,6 +97,10 @@ public class RequestDetailView implements Serializable {
                              String sex,
                              LocalDate dateOfBirth,
                              @Nullable String contactNumber,
+                             @Nullable String houseNumber,
+                             @Nullable String building,
+                             @Nullable String street,
+                             @Nullable String purok,
                              @Nullable String idType,
                              @Nullable byte[] idImageData) {
         this.id = id;
@@ -91,6 +111,8 @@ public class RequestDetailView implements Serializable {
         this.requestNote = requestNote;
         this.createdAt = createdAt;
         this.lastModifiedAt = lastModifiedAt;
+        this.organizationId = organizationId;
+        this.organizationName = organizationName;
         this.templateId = templateId;
         this.documentName = documentName;
         this.firstName = firstName;
@@ -100,8 +122,45 @@ public class RequestDetailView implements Serializable {
         this.sex = sex;
         this.dateOfBirth = dateOfBirth;
         this.contactNumber = contactNumber;
+        this.houseNumber = houseNumber;
+        this.building = building;
+        this.street = street;
+        this.purok = purok;
         this.idType = idType;
         this.idImageData = idImageData;
+    }
+
+    /**
+     * The resident's street-level address as one line, e.g.
+     * {@code "12 Mabini St., Purok 4"} or
+     * {@code "Unit 3B, Mango Tower, Mabini St."}. A house number with no
+     * building reads straight into the street ({@code "12 Mabini St."});
+     * otherwise parts are comma-separated. Barangay and city are never part
+     * of it -- templates print those after the {@code {{residentAddress}}}
+     * marker. Empty for requests submitted before the address was collected.
+     */
+    public String getStreetAddress() {
+        final List<String> parts = new ArrayList<>();
+        if (isBlank(building)) {
+            parts.add(joinNonBlank(" ", houseNumber, street));
+        } else {
+            parts.add(houseNumber);
+            parts.add(building);
+            parts.add(street);
+        }
+        parts.add(purok);
+        return joinNonBlank(", ", parts.toArray(String[]::new));
+    }
+
+    private static String joinNonBlank(String separator, String... values) {
+        return Arrays.stream(values)
+                .filter(value -> !isBlank(value))
+                .map(String::trim)
+                .collect(Collectors.joining(separator));
+    }
+
+    private static boolean isBlank(@Nullable String value) {
+        return value == null || value.isBlank();
     }
 
     public String getFullName() {
@@ -294,6 +353,22 @@ public class RequestDetailView implements Serializable {
         this.lastModifiedAt = lastModifiedAt;
     }
 
+    public UUID getOrganizationId() {
+        return organizationId;
+    }
+
+    public void setOrganizationId(UUID organizationId) {
+        this.organizationId = organizationId;
+    }
+
+    public String getOrganizationName() {
+        return organizationName;
+    }
+
+    public void setOrganizationName(String organizationName) {
+        this.organizationName = organizationName;
+    }
+
     public UUID getTemplateId() {
         return templateId;
     }
@@ -366,6 +441,42 @@ public class RequestDetailView implements Serializable {
 
     public void setContactNumber(@Nullable String contactNumber) {
         this.contactNumber = contactNumber;
+    }
+
+    @Nullable
+    public String getHouseNumber() {
+        return houseNumber;
+    }
+
+    public void setHouseNumber(@Nullable String houseNumber) {
+        this.houseNumber = houseNumber;
+    }
+
+    @Nullable
+    public String getBuilding() {
+        return building;
+    }
+
+    public void setBuilding(@Nullable String building) {
+        this.building = building;
+    }
+
+    @Nullable
+    public String getStreet() {
+        return street;
+    }
+
+    public void setStreet(@Nullable String street) {
+        this.street = street;
+    }
+
+    @Nullable
+    public String getPurok() {
+        return purok;
+    }
+
+    public void setPurok(@Nullable String purok) {
+        this.purok = purok;
     }
 
     @Nullable

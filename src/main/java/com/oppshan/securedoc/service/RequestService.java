@@ -14,6 +14,8 @@ import com.oppshan.securedoc.repository.OrganizationRepository;
 import com.oppshan.securedoc.repository.RequestRepository;
 import com.oppshan.securedoc.repository.RequesterRepository;
 import com.oppshan.securedoc.repository.ResidentOtpRepository;
+import com.oppshan.securedoc.repository.StaffRepository;
+import jakarta.annotation.Nullable;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
@@ -31,9 +33,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Resident-facing request flow service. Covers email OTP issuance,
- * verification (steps 1-2 of the multi-step submission wizard), and the
- * final request persistence on submit.
+ * Request flow service. Resident side: email OTP issuance, verification
+ * (steps 1-2 of the multi-step submission wizard), and the final request
+ * persistence on submit. Staff side: listing, detail, and rejection
+ * (approval lives in {@link DocumentService} since it issues a document).
  */
 @ApplicationScoped
 public class RequestService {
@@ -46,6 +49,7 @@ public class RequestService {
     private final RequestRepository requestRepo;
     private final OrganizationRepository organizationRepo;
     private final DocumentTemplateRepository templateRepo;
+    private final StaffRepository staffRepo;
     private final MailService mail;
     private final Logger logger;
     private final SecureRandom random = new SecureRandom();
@@ -56,6 +60,7 @@ public class RequestService {
                           RequestRepository requestRepo,
                           OrganizationRepository organizationRepo,
                           DocumentTemplateRepository templateRepo,
+                          StaffRepository staffRepo,
                           MailService mail,
                           Logger logger) {
         this.otpRepo = otpRepo;
@@ -63,6 +68,7 @@ public class RequestService {
         this.requestRepo = requestRepo;
         this.organizationRepo = organizationRepo;
         this.templateRepo = templateRepo;
+        this.staffRepo = staffRepo;
         this.mail = mail;
         this.logger = logger;
     }
@@ -197,6 +203,70 @@ public class RequestService {
     }
 
     /**
+     * Rejects {@code requestId} on behalf of {@code rejectedById}: flips the
+     * request to {@link Request.Status#REJECTED}, stores {@code rejectNote}
+     * as {@code request_note}, stamps {@code processed_by}, and emails the
+     * resident with the note quoted in the body.
+     *
+     * <p>{@code rejectNote} is required -- it is the reason the resident
+     * reads in the email. A blank note fails method validation with
+     * {@link jakarta.validation.ConstraintViolationException}.
+     *
+     * <p>Tenant-scoped via {@link #getDetail(UUID, UUID)}. Returns
+     * {@code false} when the request isn't visible to the organization, is
+     * already COMPLETED/REJECTED, or the acting staff row is missing.
+     *
+     * <p>A mail failure is logged but does not roll back the rejection --
+     * the decision stands and the note stays visible on the request.
+     */
+    @Transactional
+    public boolean rejectRequest(UUID requestId,
+                                 UUID organizationId,
+                                 UUID rejectedById,
+                                 @NotBlank String rejectNote) {
+        logger.tracef("Rejecting request %s in organization %s by staff %s",
+                requestId, organizationId, rejectedById);
+        if (requestId == null || organizationId == null || rejectedById == null) {
+            return false;
+        }
+
+        final var detail = getDetail(requestId, organizationId).orElse(null);
+        if (detail == null) {
+            logger.debugf("Rejection refused -- request %s not visible to organization %s",
+                    requestId, organizationId);
+            return false;
+        }
+        if (!detail.isActionable()) {
+            logger.debugf("Rejection refused -- request %s is already %s", requestId, detail.getStatus());
+            return false;
+        }
+        final var request = requestRepo.findById(requestId).orElse(null);
+        if (request == null) {
+            return false;
+        }
+        final var staff = staffRepo.findById(rejectedById).orElse(null);
+        if (staff == null) {
+            logger.warnf("Rejection refused -- rejecting staff %s not found", rejectedById);
+            return false;
+        }
+
+        final var note = rejectNote.trim();
+        request.setStatus(Request.Status.REJECTED)
+                .setProcessedBy(staff)
+                .setRequestNote(note);
+        requestRepo.updateWithSession(request);
+        logger.infof("Rejected request %s by staff %s", detail.getReferenceNumber(), rejectedById);
+
+        try {
+            mail.sendRequestRejected(detail, note);
+        } catch (RuntimeException mailFailure) {
+            logger.warnf(mailFailure, "Request %s rejected but notification email to %s failed",
+                    detail.getReferenceNumber(), detail.getEmail());
+        }
+        return true;
+    }
+
+    /**
      * Resident-facing status lookup by UUID reference number. No
      * authentication -- the reference itself is the secret. Returns a narrow
      * projection that omits requester PII so an unauthenticated caller with
@@ -222,8 +292,24 @@ public class RequestService {
                 .setSex(form.getSex())
                 .setDateOfBirth(form.getDateOfBirth())
                 .setContactNumber(form.getContactNumber() == null ? null : form.getContactNumber().trim())
+                .setHouseNumber(trimToNull(form.getHouseNumber()))
+                .setBuilding(trimToNull(form.getBuilding()))
+                .setStreet(trimToNull(form.getStreet()))
+                .setPurok(trimToNull(form.getPurok()))
                 .setIdType(form.getIdType())
                 .setIdImageData(form.getIdImageData());
+    }
+
+    /**
+     * Optional address parts are stored as null rather than blank so the
+     * address line built from them doesn't pick up empty segments.
+     */
+    @Nullable
+    private static String trimToNull(@Nullable String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.trim();
     }
 
     private String generateOtpCode() {

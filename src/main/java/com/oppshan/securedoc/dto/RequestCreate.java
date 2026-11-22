@@ -2,6 +2,7 @@ package com.oppshan.securedoc.dto;
 
 import com.google.common.base.MoreObjects;
 import jakarta.annotation.Nullable;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -58,6 +59,22 @@ public class RequestCreate implements Serializable {
     @Nullable
     @Size(max = 20)
     private String contactNumber;
+
+    @Nullable
+    @Size(max = 50)
+    private String houseNumber;
+
+    @Nullable
+    @Size(max = 100)
+    private String building;
+
+    @Nullable
+    @Size(max = 150)
+    private String street;
+
+    @Nullable
+    @Size(max = 100)
+    private String purok;
 
     @Nullable
     @Size(max = 50)
@@ -161,6 +178,55 @@ public class RequestCreate implements Serializable {
     }
 
     @Nullable
+    public String getHouseNumber() {
+        return houseNumber;
+    }
+
+    public RequestCreate setHouseNumber(@Nullable String houseNumber) {
+        this.houseNumber = houseNumber;
+        return this;
+    }
+
+    @Nullable
+    public String getBuilding() {
+        return building;
+    }
+
+    public RequestCreate setBuilding(@Nullable String building) {
+        this.building = building;
+        return this;
+    }
+
+    @Nullable
+    public String getStreet() {
+        return street;
+    }
+
+    public RequestCreate setStreet(@Nullable String street) {
+        this.street = street;
+        return this;
+    }
+
+    @Nullable
+    public String getPurok() {
+        return purok;
+    }
+
+    public RequestCreate setPurok(@Nullable String purok) {
+        this.purok = purok;
+        return this;
+    }
+
+    /**
+     * An address needs a street (urban) or a sitio/purok (rural); house
+     * number and building alone don't locate anyone.
+     */
+    @AssertTrue(message = "Enter a street name or a sitio/purok.")
+    public boolean isStreetOrPurokProvided() {
+        return (street != null && !street.isBlank()) || (purok != null && !purok.isBlank());
+    }
+
+    @Nullable
     public String getIdType() {
         return idType;
     }
@@ -218,6 +284,10 @@ public class RequestCreate implements Serializable {
                Objects.equals(dateOfBirth, that.dateOfBirth) &&
                Objects.equals(sex, that.sex) &&
                Objects.equals(contactNumber, that.contactNumber) &&
+               Objects.equals(houseNumber, that.houseNumber) &&
+               Objects.equals(building, that.building) &&
+               Objects.equals(street, that.street) &&
+               Objects.equals(purok, that.purok) &&
                Objects.equals(idType, that.idType) &&
                Objects.equals(purpose, that.purpose) &&
                Objects.equals(otherPurpose, that.otherPurpose);
@@ -235,6 +305,10 @@ public class RequestCreate implements Serializable {
                 dateOfBirth,
                 sex,
                 contactNumber,
+                houseNumber,
+                building,
+                street,
+                purok,
                 idType,
                 purpose,
                 otherPurpose
@@ -253,6 +327,10 @@ public class RequestCreate implements Serializable {
                 .add("dateOfBirth", dateOfBirth)
                 .add("sex", sex)
                 .add("contactNumber", contactNumber)
+                .add("houseNumber", houseNumber)
+                .add("building", building)
+                .add("street", street)
+                .add("purok", purok)
                 .add("idType", idType)
                 .add("purpose", purpose)
                 .add("otherPurpose", otherPurpose)

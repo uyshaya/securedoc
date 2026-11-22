@@ -151,6 +151,20 @@
                             <dt>#{msg['admin.requests.detail.field.dateOfBirth']}</dt>
                             <dd>#{requestManagementBean.selectedRequest.dateOfBirthDisplay}</dd>
 
+                            <dt>#{msg['admin.requests.detail.field.address']}</dt>
+                            <dd>
+                                <h:outputText value="#{requestManagementBean.selectedRequest.streetAddress}"
+                                              rendered="#{not empty requestManagementBean.selectedRequest.streetAddress}"/>
+                                <h:outputText value="#{msg['admin.requests.detail.notProvided']}"
+                                              styleClass="request-detail-muted"
+                                              rendered="#{empty requestManagementBean.selectedRequest.streetAddress}"/>
+                            </dd>
+
+                            <ui:fragment rendered="#{requestManagementBean.masterlistMatched}">
+                                <dt>#{msg['admin.requests.detail.field.masterlistAddress']}</dt>
+                                <dd>#{requestManagementBean.matchedResident.address}</dd>
+                            </ui:fragment>
+
                             <dt>#{msg['admin.requests.detail.field.contact']}</dt>
                             <dd>
                                 <h:outputText value="#{requestManagementBean.selectedRequest.contactNumber}"
@@ -245,6 +259,7 @@
                                              autoResize="false"
                                              styleClass="request-detail-reject-note"
                                              placeholder="#{msg['admin.requests.detail.rejectNote.placeholder']}"/>
+                            <p:message for="rejectNote" display="text"/>
                         </section>
                     </ui:fragment>
 
@@ -255,8 +270,8 @@
                             <p:commandButton value="#{msg['admin.requests.detail.btn.reject']}"
                                              action="#{requestManagementBean.reject()}"
                                              process="@form"
-                                             update="@form"
-                                             oncomplete="PF('detailSidebarW').hide()"
+                                             update=":requestsForm:requestsTable :detailForm"
+                                             oncomplete="if (args &amp;&amp; !args.validationFailed) PF('detailSidebarW').hide();"
                                              icon="pi pi-times"
                                              styleClass="ui-button-flat request-detail-btn-reject"/>
                             <p:commandButton value="#{msg['admin.requests.detail.btn.approve']}"

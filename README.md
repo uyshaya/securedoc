@@ -34,13 +34,20 @@ Existing solutions — including barangay management systems and the eBarangay m
 
 ## Proposed Solution
 
-SecureDoc is a three-portal web system:
+SecureDoc is a three-portal web system. Two are tenant-scoped — the URL
+encodes which organization the visitor is acting against via a slug
+(`Organization.code`). The verifier portal is global because verifiers
+don't belong to a tenant.
 
-| Portal | Users | Purpose |
-|---|---|---|
-| **Admin Console** | Authorized barangay staff | Manage document requests, issue certificates, manage templates, generate reports, view audit logs |
-| **Resident Portal** | Barangay residents | Submit document requests, upload supporting files, track request status in real time |
-| **Verifier Portal** | Third parties (employers, agencies, institutions) | Authenticate issued documents via QR code or reference number — no registration required |
+| Portal | URL | Users | Purpose |
+|---|---|---|---|
+| **Admin Console** | `/admin/{slug}/login.xhtml`, then `/admin/{slug}/dashboard.xhtml`, `/admin/{slug}/requests.xhtml`, … | Authorized organization staff | Manage document requests, issue certificates, manage templates, generate reports, view audit logs |
+| **Resident Portal** | `/request/{slug}` (printed on signage / behind a QR code at the office) | Organization residents | Submit document requests, upload supporting files, track request status in real time |
+| **Verifier Portal** | `/verify.xhtml` (also linked from `/`) | Third parties (employers, agencies, institutions) | Authenticate issued documents via QR code or reference number — no registration required |
+
+Visiting the bare site root `/` shows only the verifier portal — the
+admin and resident portals are reached through their slug URLs, not
+through a global landing page.
 
 ---
 
@@ -112,7 +119,8 @@ securedoc/
 |  |  |  |               # + StatefulWriteRepository<T>); impls generated at compile time
 |  |  |  +- model/       # JPA @Entity classes (Organization, Staff, StaffOtp, DocumentTemplate)
 |  |  |  +- dto/         # Read-only projections across the bean/service boundary
-|  |  |  +- web/         # AdminAuthFilter, OrganizationViewConverter
+|  |  |  +- web/         # AdminAuthFilter, RequestPortalFilter,
+|  |  |  |               # RequestDocumentServlet, TemplatePreviewServlet
 |  |  +- resources/
 |  |     +- application.properties
 |  |     +- messages.properties             # i18n strings (English baseline)
@@ -122,11 +130,16 @@ securedoc/
 |  |     |  +- services/
 |  |     |  |  +- io.undertow.servlet.ServletExtension  # Virtual-thread executor SPI
 |  |     |  +- resources/
-|  |     |     +- index.xhtml               # Portal landing page
+|  |     |     +- index.xhtml               # Verifier-only landing at /
 |  |     |     +- admin/                    # login, register, dashboard, requests,
-|  |     |     |                            # templates, audit, staff/staff-management
-|  |     |     +- user/request.xhtml        # Resident multi-scene request flow
-|  |     |     +- verify.xhtml              # Zero-registration verification portal
+|  |     |     |                            # templates, audit, not-found,
+|  |     |     |                            # residents/residents-management,
+|  |     |     |                            # staff/staff-management
+|  |     |     |                            # Served via /admin/{slug}/... -- the filter
+|  |     |     |                            # forwards slug URLs to the on-disk files.
+|  |     |     +- request/                  # portal.xhtml (resident wizard) and not-found.xhtml,
+|  |     |     |                            # served via /request/{slug}
+|  |     |     +- verify.xhtml              # Zero-registration verification portal at /verify.xhtml
 |  |     |     +- WEB-INF/templates/        # admin-layout, admin-auth-layout,
 |  |     |     |                            # resident-layout, verify-layout
 |  |     |     +- css/, js/                 # global.css, admin.css, request.css,

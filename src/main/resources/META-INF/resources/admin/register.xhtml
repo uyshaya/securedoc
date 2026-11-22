@@ -111,7 +111,12 @@
 
                 <div class="auth-footer-link">
                     #{msg['register.footer.have.account']}&#160;
-                    <h:link outcome="login">#{msg['register.footer.signin']}</h:link>
+                    <!-- Literal href rather than <h:link outcome="login">:
+                         the outcome resolves to the unscoped /admin/login.xhtml,
+                         which carries no slug for the filter to pin the tenant on. -->
+                    <h:outputLink value="#{request.contextPath}/admin/#{registerBean.urlSlug}/login.xhtml">
+                        #{msg['register.footer.signin']}
+                    </h:outputLink>
                 </div>
 
             </p:outputPanel>

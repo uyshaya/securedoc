@@ -327,6 +327,14 @@ textarea {
     cursor: not-allowed;
 }
 
+/* Fixed value the resident can't change (e.g. barangay and city) */
+.field-locked {
+    background: var(--bg) !important;
+    border-color: var(--border) !important;
+    color: var(--tx-2);
+    cursor: not-allowed;
+}
+
 .email-verified-badge {
     display: inline-flex;
     align-items: center;

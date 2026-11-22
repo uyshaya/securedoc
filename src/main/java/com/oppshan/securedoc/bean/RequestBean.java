@@ -118,6 +118,18 @@ public class RequestBean implements Serializable {
     private String contactNumber;
 
     @Nullable
+    private String houseNumber;
+
+    @Nullable
+    private String building;
+
+    @Nullable
+    private String street;
+
+    @Nullable
+    private String purok;
+
+    @Nullable
     private String purpose;
 
     @Nullable
@@ -242,6 +254,10 @@ public class RequestBean implements Serializable {
         dateOfBirth = null;
         sex = null;
         contactNumber = null;
+        houseNumber = null;
+        building = null;
+        street = null;
+        purok = null;
         purpose = null;
         otherPurpose = null;
         idType = null;
@@ -402,6 +418,14 @@ public class RequestBean implements Serializable {
         if ("other".equals(purpose) && (otherPurpose == null || otherPurpose.isBlank())) {
             logger.debugf("Rejected details scene -- purpose is 'other' but the free-text reason is empty");
             facesContext.addMessage(null, error(i18n.get("request.details.other.purpose.required")));
+            facesContext.validationFailed();
+        }
+
+        // Cross-field check: urban addresses have a street, rural ones often
+        // only a sitio/purok -- one of the two is enough.
+        if (isBlank(street) && isBlank(purok)) {
+            logger.debugf("Rejected details scene -- address has neither a street nor a sitio/purok");
+            facesContext.addMessage(null, error(i18n.get("request.details.address.required")));
             facesContext.validationFailed();
         }
 
@@ -677,6 +701,42 @@ public class RequestBean implements Serializable {
     }
 
     @Nullable
+    public String getHouseNumber() {
+        return houseNumber;
+    }
+
+    public void setHouseNumber(@Nullable String houseNumber) {
+        this.houseNumber = houseNumber;
+    }
+
+    @Nullable
+    public String getBuilding() {
+        return building;
+    }
+
+    public void setBuilding(@Nullable String building) {
+        this.building = building;
+    }
+
+    @Nullable
+    public String getStreet() {
+        return street;
+    }
+
+    public void setStreet(@Nullable String street) {
+        this.street = street;
+    }
+
+    @Nullable
+    public String getPurok() {
+        return purok;
+    }
+
+    public void setPurok(@Nullable String purok) {
+        this.purok = purok;
+    }
+
+    @Nullable
     public String getPurpose() {
         return purpose;
     }
@@ -753,6 +813,30 @@ public class RequestBean implements Serializable {
         return i18n.get("request.landing.certificate.placeholder.select");
     }
 
+    /**
+     * The fixed part of the resident's address, e.g. "Barangay Apas, Cebu
+     * City", shown read-only under the street fields. Comes from the
+     * organization pinned by the URL slug and is never stored with the
+     * request.
+     */
+    public String getOrganizationLocality() {
+        if (selectedOrganization == null) {
+            return "";
+        }
+
+        final var locality = system.getOrgLabel() + " " + selectedOrganization.getName();
+        final var organizationAddress = selectedOrganization.getAddress();
+        if (isBlank(organizationAddress)) {
+            return locality;
+        }
+
+        return locality + ", " + organizationAddress.trim();
+    }
+
+    private static boolean isBlank(@Nullable String value) {
+        return value == null || value.isBlank();
+    }
+
     private static FacesMessage error(String summary) {
         return new FacesMessage(FacesMessage.SEVERITY_ERROR, summary, null);
     }
@@ -768,6 +852,10 @@ public class RequestBean implements Serializable {
                 .setDateOfBirth(dateOfBirth)
                 .setSex(sex)
                 .setContactNumber(contactNumber)
+                .setHouseNumber(houseNumber)
+                .setBuilding(building)
+                .setStreet(street)
+                .setPurok(purok)
                 .setIdType(idType)
                 .setIdImageData(idImageData)
                 .setPurpose(purpose)

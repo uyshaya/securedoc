@@ -285,6 +285,38 @@ class RequestBeanTest {
     }
 
     @Test
+    void shouldRejectReviewWhenAddressHasNoStreetOrPurok() {
+        bean.setHouseNumber("12");
+        bean.setBuilding("Mango Tower");
+
+        bean.proceedToReview();
+
+        assertThat(capturedMessages,
+                hasItem(hasProperty("summary", is("request.details.address.required"))));
+        then(facesContext).should(org.mockito.Mockito.atLeastOnce()).validationFailed();
+    }
+
+    @Test
+    void shouldAcceptPurokAloneAsAddress() {
+        bean.setPurok("Sitio Kalubihan");
+
+        bean.proceedToReview();
+
+        assertThat(capturedMessages,
+                not(hasItem(hasProperty("summary", is("request.details.address.required")))));
+    }
+
+    @Test
+    void shouldBuildLocalityFromPinnedOrganization() {
+        given(system.getOrgLabel()).willReturn("Barangay");
+        bean.setSelectedOrganization(new OrganizationView()
+                .setName("Apas")
+                .setAddress("Cebu City"));
+
+        assertThat(bean.getOrganizationLocality(), is("Barangay Apas, Cebu City"));
+    }
+
+    @Test
     void shouldInitFromUrlNoOpWhenSlugIsMissing() {
         bean.setUrlOrgCode(null);
         bean.initFromUrl();

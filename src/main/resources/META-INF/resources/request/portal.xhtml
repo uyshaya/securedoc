@@ -351,6 +351,57 @@
                         <hr class="div"/>
 
                         <div style="display:flex;flex-direction:column;gap:14px">
+                            <div class="sec-lbl">#{msg['details.section.address']}</div>
+
+                            <div class="frow">
+                                <div class="fwrap">
+                                    <p:outputLabel for="fieldHouseNumber" styleClass="flabel" value="#{msg['details.houseNumber.label']}"/>
+                                    <p:inputText id="fieldHouseNumber"
+                                                 value="#{requestBean.houseNumber}"
+                                                 maxlength="50"
+                                                 placeholder="#{msg['details.houseNumber.placeholder']}"/>
+                                </div>
+                                <div class="fwrap">
+                                    <p:outputLabel for="fieldBuilding" styleClass="flabel" value="#{msg['details.building.label']}"/>
+                                    <p:inputText id="fieldBuilding"
+                                                 value="#{requestBean.building}"
+                                                 maxlength="100"
+                                                 placeholder="#{msg['details.building.placeholder']}"/>
+                                </div>
+                            </div>
+
+                            <div class="frow">
+                                <div class="fwrap">
+                                    <p:outputLabel for="fieldStreet" styleClass="flabel" value="#{msg['details.street.label']}"/>
+                                    <p:inputText id="fieldStreet"
+                                                 value="#{requestBean.street}"
+                                                 maxlength="150"
+                                                 placeholder="#{msg['details.street.placeholder']}"/>
+                                </div>
+                                <div class="fwrap">
+                                    <p:outputLabel for="fieldPurok" styleClass="flabel" value="#{msg['details.purok.label']}"/>
+                                    <p:inputText id="fieldPurok"
+                                                 value="#{requestBean.purok}"
+                                                 maxlength="100"
+                                                 placeholder="#{msg['details.purok.placeholder']}"/>
+                                </div>
+                            </div>
+                            <span class="fhint">#{msg['details.address.hint']}</span>
+
+                            <div class="fwrap">
+                                <label class="flabel" for="detailsForm:fieldLocality">#{i18n.get('details.locality.label', systemConfigBean.orgLabel)}</label>
+                                <p:inputText id="fieldLocality"
+                                             value="#{requestBean.organizationLocality}"
+                                             readonly="true"
+                                             tabindex="-1"
+                                             styleClass="field-locked"/>
+                                <span class="fhint">#{i18n.get('details.locality.hint', systemConfigBean.orgLabelLower)}</span>
+                            </div>
+                        </div>
+
+                        <hr class="div"/>
+
+                        <div style="display:flex;flex-direction:column;gap:14px">
                             <div class="sec-lbl">#{msg['details.section.contact']}</div>
 
                             <div class="fwrap">
