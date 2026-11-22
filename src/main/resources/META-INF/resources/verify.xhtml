@@ -1,5 +1,7 @@
 <ui:composition xmlns="http://www.w3.org/1999/xhtml"
                 xmlns:ui="jakarta.faces.facelets"
+                xmlns:h="jakarta.faces.html"
+                xmlns:p="primefaces"
                 template="/WEB-INF/templates/verify-layout.xhtml">
 
     <ui:define name="pageTitle">
@@ -40,6 +42,91 @@
             </button>
 
         </div>
+
+        <div class="verify-divider">#{msg['verify.reference.divider']}</div>
+
+        <h:form id="verifyReferenceForm" styleClass="verify-reference-form">
+            <div class="fwrap">
+                <p:outputLabel for="referenceInput" styleClass="flabel">
+                    #{msg['verify.reference.label']}
+                </p:outputLabel>
+                <div class="track-input-row">
+                    <p:inputText id="referenceInput"
+                                 value="#{verifyBean.referenceNumber}"
+                                 placeholder="#{msg['verify.reference.placeholder']}"
+                                 autocomplete="off"
+                                 required="true"
+                                 requiredMessage="#{msg['verify.reference.required']}"/>
+                    <p:commandButton id="btnVerifyReference"
+                                     value="#{msg['verify.reference.btn']}"
+                                     styleClass="btn-inline"
+                                     action="#{verifyBean.verifyByReference}"
+                                     process="@form"
+                                     update="@form"/>
+                </div>
+                <p:message for="referenceInput" display="text"/>
+                <span class="fhint">#{msg['verify.reference.hint']}</span>
+            </div>
+
+            <h:panelGroup layout="block"
+                          styleClass="notice-error show"
+                          rendered="#{verifyBean.notFound}">
+                #{msg['verify.reference.notFound']}
+            </h:panelGroup>
+
+            <h:panelGroup layout="block"
+                          styleClass="track-result"
+                          rendered="#{not empty verifyBean.verification}">
+                <div class="track-result-head">
+                    <div class="track-result-title">
+                        <h:outputText value="#{verifyBean.verification.documentName}"/>
+                    </div>
+                    <h:outputText value="#{verifyBean.verification.intact ? msg['verify.result.intact'] : msg['verify.result.tampered']}"
+                                  styleClass="status-badge verify-result-#{verifyBean.verification.result}"/>
+                </div>
+
+                <div class="verify-result-note">
+                    #{verifyBean.verification.intact ? msg['verify.result.intact.note'] : msg['verify.result.tampered.note']}
+                </div>
+
+                <div class="review-list">
+                    <div class="review-item">
+                        <span class="rv-key">#{msg['confirm.ref.label']}</span>
+                        <span class="rv-val">
+                            <h:outputText value="#{verifyBean.verification.referenceNumber}"/>
+                        </span>
+                    </div>
+                    <div class="review-item">
+                        <span class="rv-key">#{msg['verify.result.holder']}</span>
+                        <span class="rv-val">
+                            <h:outputText value="#{verifyBean.verification.holderName}"/>
+                        </span>
+                    </div>
+                    <div class="review-item">
+                        <span class="rv-key">#{msg['verify.result.issuingOffice']}</span>
+                        <span class="rv-val">
+                            <h:outputText value="#{verifyBean.verification.organizationName}"/>
+                        </span>
+                    </div>
+                    <div class="review-item">
+                        <span class="rv-key">#{msg['verify.result.issued']}</span>
+                        <span class="rv-val">
+                            <time datetime="#{verifyBean.verification.issuedAt}" class="local-time" data-format="datetime">
+                                <h:outputText value="#{verifyBean.verification.issuedAt}"/>
+                            </time>
+                        </span>
+                    </div>
+                    <div class="review-item">
+                        <span class="rv-key">#{msg['verify.result.fingerprint']}</span>
+                        <span class="rv-val verify-fingerprint">
+                            <h:outputText value="#{verifyBean.verification.fileHash}"/>
+                        </span>
+                    </div>
+                </div>
+
+                <div class="fhint">#{msg['verify.result.signature.note']}</div>
+            </h:panelGroup>
+        </h:form>
 
     </ui:define>
 

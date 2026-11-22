@@ -12,10 +12,7 @@ import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import org.jboss.logging.Logger;
 
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -110,7 +107,7 @@ public class DocumentService {
                 .setFileName(buildFileName(detail))
                 .setDocumentData(bytes)
                 .setFileSize(bytes.length)
-                .setFileHash(sha256Hex(bytes))
+                .setFileHash(DocumentHash.sha256Hex(bytes))
                 .setVerificationToken(UUID.randomUUID().toString())
                 .setIssuedAt(Instant.now());
         documentRepo.insertWithSession(document);
@@ -135,15 +132,6 @@ public class DocumentService {
         }
         return documentRepo.findByRequestIdAndOrganizationId(requestId, organizationId)
                 .map(Document::toDownloadView);
-    }
-
-    private static String sha256Hex(byte[] bytes) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-        } catch (NoSuchAlgorithmException unavailable) {
-            // SHA-256 is required by the JCE spec -- if it's missing the JVM is broken.
-            throw new IllegalStateException("SHA-256 unavailable", unavailable);
-        }
     }
 
     private static String buildFileName(RequestDetailView detail) {

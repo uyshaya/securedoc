@@ -1,6 +1,7 @@
 package com.oppshan.securedoc.repository;
 
 import com.oppshan.securedoc.common.StatefulWriteRepository;
+import com.oppshan.securedoc.dto.DocumentVerificationView;
 import com.oppshan.securedoc.model.Document;
 import jakarta.data.repository.CrudRepository;
 import jakarta.data.repository.Query;
@@ -32,4 +33,32 @@ public interface DocumentRepository
             WHERE d.request.id = :requestId
             """)
     long countByRequestId(UUID requestId);
+
+    // Verifier-portal load of the issued document for a request reference,
+    // so the service can re-hash document_data. Only the document row is
+    // read -- the request association stays an unloaded proxy. Requests
+    // without an issued document (pending, rejected) return empty. Hits
+    // uc_request_reference_number then uc_document_request.
+    @Query("""
+            FROM Document d
+            WHERE d.request.referenceNumber = :referenceNumber
+            """)
+    Optional<Document> findByReferenceNumber(String referenceNumber);
+
+    // Display fields for the verifier result, as scalar columns only -- a
+    // fetch join would drag in the template's .docx and the requester's ID
+    // image (both eager LONGBLOBs) just to read two names.
+    @Query("""
+            SELECT new com.oppshan.securedoc.dto.DocumentVerificationView(
+                r.referenceNumber, t.name, o.name,
+                rq.firstName, rq.middleName, rq.lastName,
+                d.issuedAt, d.fileHash)
+            FROM Document d
+            JOIN d.request r
+            JOIN r.template t
+            JOIN r.organization o
+            JOIN r.requester rq
+            WHERE r.referenceNumber = :referenceNumber
+            """)
+    Optional<DocumentVerificationView> findVerificationDetailsByReferenceNumber(String referenceNumber);
 }
