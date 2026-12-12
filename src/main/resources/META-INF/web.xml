@@ -8,7 +8,7 @@
     <!-- MyFaces / JSF settings -->
     <context-param>
         <param-name>jakarta.faces.PROJECT_STAGE</param-name>
-        <param-value>Development</param-value>
+        <param-value>Production</param-value>
     </context-param>
 
     <!--
@@ -55,6 +55,10 @@
     <!-- Inactivity timeout: drops the HTTP session after 15 minutes of no requests. Check AdminAuthFilter.java -->
     <session-config>
         <session-timeout>15</session-timeout>
+        <cookie-config>
+            <http-only>true</http-only>
+            <secure>true</secure>
+        </cookie-config>
     </session-config>
 
 </web-app>

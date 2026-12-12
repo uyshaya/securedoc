@@ -9,6 +9,7 @@ import jakarta.faces.application.FacesMessage;
 import jakarta.faces.context.FacesContext;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
+import jakarta.servlet.http.HttpServletRequest;
 import org.jboss.logging.Logger;
 
 import java.io.IOException;
@@ -187,6 +188,9 @@ public class AdminAuthBean implements Serializable {
 
         final var staff = match.get();
         authService.recordLogin(staff.getId());
+        // Issue a fresh session id at the privilege boundary so a session id
+        // planted before login (session fixation) is useless afterward.
+        ((HttpServletRequest) facesContext.getExternalContext().getRequest()).changeSessionId();
 
         organizationBean.selectById(staff.getOrganizationId());
         this.authenticatedId = staff.getId();
