@@ -131,17 +131,30 @@ class StaffManagementBeanTest {
     }
 
     @Test
-    void shouldChangeStaffRole() {
+    void shouldChangeStaffRoleAndUpdateRowAfterConfirmation() {
         final var staff = new StaffView()
                 .setId(UUID.randomUUID())
                 .setFirstName("Alice")
                 .setLastName("A")
                 .setFullName("Alice A")
-                .setRole(Staff.Role.ADMIN);
+                .setRole(Staff.Role.STAFF);
 
-        bean.changeRole(staff);
+        pickRole(staff, Staff.Role.ADMIN);
+        bean.confirmRoleChange();
 
         then(staffService).should().changeRole(staff.getId(), Staff.Role.ADMIN);
+        assertThat(staff.getRole(), is(Staff.Role.ADMIN));
+    }
+
+    @Test
+    void shouldSeedRoleSelectionsFromStoredRolesOnLoad() {
+        final var staffId = UUID.randomUUID();
+        given(staffService.listByOrganization(activeOrgId)).willReturn(List.of(
+                new StaffView().setId(staffId).setFullName("Bob B").setRole(Staff.Role.ADMIN)));
+
+        invokePostConstruct(bean);
+
+        assertThat(bean.getRoleSelections().get(staffId), is("ADMIN"));
     }
 
     @Test
@@ -149,9 +162,9 @@ class StaffManagementBeanTest {
         final var staff = new StaffView()
                 .setId(UUID.randomUUID())
                 .setFullName("Alice A")
-                .setRole(Staff.Role.ADMIN);
+                .setRole(Staff.Role.STAFF);
 
-        bean.requestRoleChange(staff);
+        pickRole(staff, Staff.Role.ADMIN);
 
         then(staffService).should(never()).changeRole(any(), any());
         assertThat(bean.getPendingRoleChangeMessage(), is("staff.role.confirm.message.admin"));
@@ -167,9 +180,9 @@ class StaffManagementBeanTest {
         final var staff = new StaffView()
                 .setId(UUID.randomUUID())
                 .setFullName("Alice A")
-                .setRole(Staff.Role.STAFF);
+                .setRole(Staff.Role.ADMIN);
 
-        bean.requestRoleChange(staff);
+        pickRole(staff, Staff.Role.STAFF);
 
         assertThat(bean.getPendingRoleChangeMessage(), is("staff.role.confirm.message.staff"));
     }
@@ -179,10 +192,10 @@ class StaffManagementBeanTest {
         final var staff = new StaffView()
                 .setId(UUID.randomUUID())
                 .setFullName("Alice A")
-                .setRole(Staff.Role.ADMIN);
+                .setRole(Staff.Role.STAFF);
         given(staffService.listByOrganization(activeOrgId)).willReturn(List.of());
 
-        bean.requestRoleChange(staff);
+        pickRole(staff, Staff.Role.ADMIN);
         bean.cancelRoleChange();
         bean.confirmRoleChange();
 
@@ -244,16 +257,56 @@ class StaffManagementBeanTest {
         final var staff = new StaffView()
                 .setId(UUID.randomUUID())
                 .setFullName("Alice A")
-                .setRole(Staff.Role.STAFF);
+                .setRole(Staff.Role.ADMIN);
         willThrow(BusinessException.lastActiveAdmin("Alice A"))
                 .given(staffService).changeRole(staff.getId(), Staff.Role.STAFF);
         given(staffService.listByOrganization(activeOrgId)).willReturn(List.of());
 
-        bean.changeRole(staff);
+        pickRole(staff, Staff.Role.STAFF);
+        bean.confirmRoleChange();
 
         then(staffService).should().listByOrganization(activeOrgId);
+        assertThat(staff.getRole(), is(Staff.Role.ADMIN));
         assertThat(capturedMessages.getFirst().getSeverity(), is(FacesMessage.SEVERITY_ERROR));
         assertThat(capturedMessages.getFirst().getSummary(), containsString("staff.last.active.admin"));
+    }
+
+    @Test
+    void shouldFlagOnlyActiveAdminAsLastActiveAdmin() {
+        final var admin = new StaffView().setId(UUID.randomUUID()).setFullName("Ada A")
+                .setRole(Staff.Role.ADMIN).setActive(true);
+        final var inactiveAdmin = new StaffView().setId(UUID.randomUUID()).setFullName("Ian I")
+                .setRole(Staff.Role.ADMIN).setActive(false);
+        final var staff = new StaffView().setId(UUID.randomUUID()).setFullName("Sam S")
+                .setRole(Staff.Role.STAFF).setActive(true);
+        given(staffService.listByOrganization(activeOrgId)).willReturn(List.of(admin, inactiveAdmin, staff));
+        invokePostConstruct(bean);
+
+        assertThat(bean.isLastActiveAdmin(admin), is(true));
+        assertThat(bean.isLastActiveAdmin(inactiveAdmin), is(false));
+        assertThat(bean.isLastActiveAdmin(staff), is(false));
+    }
+
+    @Test
+    void shouldNotFlagAdminWhenAnotherActiveAdminExists() {
+        final var first = new StaffView().setId(UUID.randomUUID()).setFullName("Ada A")
+                .setRole(Staff.Role.ADMIN).setActive(true);
+        final var second = new StaffView().setId(UUID.randomUUID()).setFullName("Bea B")
+                .setRole(Staff.Role.ADMIN).setActive(true);
+        given(staffService.listByOrganization(activeOrgId)).willReturn(List.of(first, second));
+        invokePostConstruct(bean);
+
+        assertThat(bean.isLastActiveAdmin(first), is(false));
+        assertThat(bean.isLastActiveAdmin(second), is(false));
+    }
+
+    /**
+     * Mirrors what the page does: JSF writes the dropdown value into
+     * {@code roleSelections}, then the change listener runs.
+     */
+    private void pickRole(StaffView staff, Staff.Role role) {
+        bean.getRoleSelections().put(staff.getId(), role.name());
+        bean.requestRoleChange(staff);
     }
 
     /**

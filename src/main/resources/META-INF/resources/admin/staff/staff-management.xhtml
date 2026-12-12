@@ -42,7 +42,7 @@
                 </p:column>
 
                 <p:column headerText="#{msg['staff.column.role']}">
-                    <p:selectOneMenu value="#{s.role}"
+                    <p:selectOneMenu value="#{staffManagementBean.roleSelections[s.id]}"
                                      disabled="#{s.id == authBean.authenticatedId}">
                         <f:selectItems value="#{staffManagementBean.roleOptions}"/>
                         <p:ajax listener="#{staffManagementBean.requestRoleChange(s)}"
@@ -59,6 +59,8 @@
                 <p:column headerText="#{msg['staff.column.actions']}" style="white-space:nowrap">
                     <p:commandButton value="#{s.active ? msg['staff.action.deactivate'] : msg['staff.action.approve']}"
                                      action="#{staffManagementBean.toggleActive(s)}"
+                                     disabled="#{staffManagementBean.isLastActiveAdmin(s)}"
+                                     title="#{staffManagementBean.isLastActiveAdmin(s) ? msg['staff.deactivate.lastAdmin.hint'] : ''}"
                                      update="staffForm"
                                      process="@this"
                                      icon="#{s.active ? 'pi pi-ban' : 'pi pi-check'}"
