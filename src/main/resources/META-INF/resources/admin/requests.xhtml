@@ -117,6 +117,11 @@
                        styleClass="request-detail-sidebar"
                        style="width:480px;max-width:100%">
 
+              <!-- Update target for actions inside the sidebar. Re-rendering the
+                   p:sidebar itself resets it to hidden, which would hide
+                   validation messages such as the required reject note. -->
+              <h:panelGroup id="detailContent" layout="block">
+
                 <ui:fragment rendered="#{requestManagementBean.selectedRequest != null}">
 
                   <h:panelGroup layout="block" styleClass="request-detail-body">
@@ -270,7 +275,7 @@
                             <p:commandButton value="#{msg['admin.requests.detail.btn.reject']}"
                                              action="#{requestManagementBean.reject()}"
                                              process="@form"
-                                             update=":requestsForm:requestsTable :detailForm"
+                                             update=":requestsForm:requestsTable :detailForm:detailContent"
                                              oncomplete="if (args &amp;&amp; !args.validationFailed) PF('detailSidebarW').hide();"
                                              icon="pi pi-times"
                                              styleClass="ui-button-flat request-detail-btn-reject"/>
@@ -285,6 +290,8 @@
                     </ui:fragment>
 
                 </ui:fragment>
+
+              </h:panelGroup>
 
             </p:sidebar>
 
