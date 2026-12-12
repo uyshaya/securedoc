@@ -330,6 +330,7 @@
                                                   value="#{requestBean.dateOfBirth}"
                                                   pattern="yyyy-MM-dd"
                                                   showIcon="false"
+                                                  maxdate="#{requestBean.maxDateOfBirth}"
                                                   required="true"
                                                   requiredMessage="#{msg['details.dob.required']}"
                                     />
@@ -372,14 +373,20 @@
 
                             <div class="frow">
                                 <div class="fwrap">
-                                    <p:outputLabel for="fieldStreet" styleClass="flabel" value="#{msg['details.street.label']}"/>
+                                    <!-- Marked required on both: one of street or sitio/purok must be
+                                         filled (RequestBean.proceedToReview); the hint below says which. -->
+                                    <p:outputLabel for="fieldStreet" styleClass="flabel">
+                                        #{msg['details.street.label']} <span class="req">#{msg['common.required']}</span>
+                                    </p:outputLabel>
                                     <p:inputText id="fieldStreet"
                                                  value="#{requestBean.street}"
                                                  maxlength="150"
                                                  placeholder="#{msg['details.street.placeholder']}"/>
                                 </div>
                                 <div class="fwrap">
-                                    <p:outputLabel for="fieldPurok" styleClass="flabel" value="#{msg['details.purok.label']}"/>
+                                    <p:outputLabel for="fieldPurok" styleClass="flabel">
+                                        #{msg['details.purok.label']} <span class="req">#{msg['common.required']}</span>
+                                    </p:outputLabel>
                                     <p:inputText id="fieldPurok"
                                                  value="#{requestBean.purok}"
                                                  maxlength="100"

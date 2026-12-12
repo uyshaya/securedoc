@@ -26,6 +26,7 @@ import org.mockito.quality.Strictness;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -304,6 +305,40 @@ class RequestBeanTest {
 
         assertThat(capturedMessages,
                 not(hasItem(hasProperty("summary", is("request.details.address.required")))));
+    }
+
+    @Test
+    void shouldRejectReviewWhenDateOfBirthIsToday() {
+        bean.setPurok("Purok 4");
+        bean.setDateOfBirth(LocalDate.now(ZoneId.of("Asia/Manila")));
+
+        bean.proceedToReview();
+
+        assertThat(capturedMessages,
+                hasItem(hasProperty("summary", is("request.details.dob.not.past"))));
+        then(facesContext).should(org.mockito.Mockito.atLeastOnce()).validationFailed();
+    }
+
+    @Test
+    void shouldRejectReviewWhenDateOfBirthIsInTheFuture() {
+        bean.setPurok("Purok 4");
+        bean.setDateOfBirth(LocalDate.now(ZoneId.of("Asia/Manila")).plusYears(1));
+
+        bean.proceedToReview();
+
+        assertThat(capturedMessages,
+                hasItem(hasProperty("summary", is("request.details.dob.not.past"))));
+    }
+
+    @Test
+    void shouldAcceptDateOfBirthOfYesterday() {
+        bean.setPurok("Purok 4");
+        bean.setDateOfBirth(bean.getMaxDateOfBirth());
+
+        bean.proceedToReview();
+
+        assertThat(capturedMessages,
+                not(hasItem(hasProperty("summary", is("request.details.dob.not.past")))));
     }
 
     @Test
