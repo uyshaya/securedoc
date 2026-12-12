@@ -9,6 +9,7 @@ import jakarta.faces.application.FacesMessage;
 import jakarta.faces.context.ExternalContext;
 import jakarta.faces.context.FacesContext;
 import jakarta.faces.context.Flash;
+import jakarta.servlet.http.HttpServletRequest;
 import org.jboss.logging.Logger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -75,6 +76,9 @@ class AdminAuthBeanTest {
     private ExternalContext externalContext;
 
     @Mock
+    private HttpServletRequest httpRequest;
+
+    @Mock
     private Flash flash;
 
     private AdminAuthBean adminAuthBean;
@@ -107,6 +111,7 @@ class AdminAuthBeanTest {
         given(facesContext.getExternalContext()).willReturn(externalContext);
         given(externalContext.getFlash()).willReturn(flash);
         given(externalContext.getRequestContextPath()).willReturn("");
+        given(externalContext.getRequest()).willReturn(httpRequest);
 
         facesContextMock = mockStatic(FacesContext.class);
         facesContextMock.when(FacesContext::getCurrentInstance).thenReturn(facesContext);
@@ -237,6 +242,7 @@ class AdminAuthBeanTest {
         assertThat(outcome, is(nullValue()));
         verify(externalContext).redirect("/admin/" + TENANT_SLUG + "/dashboard.xhtml");
         then(authService).should().recordLogin(staffId);
+        then(httpRequest).should().changeSessionId();
         then(organizationBean).should().selectById(view.getOrganizationId());
         assertThat(adminAuthBean.getAuthenticatedId(), is(staffId));
         assertThat(adminAuthBean.isAuthenticated(), is(true));

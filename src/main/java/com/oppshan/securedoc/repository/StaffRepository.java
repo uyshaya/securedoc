@@ -39,6 +39,13 @@ public interface StaffRepository
     List<Staff> listByOrganizationId(UUID organizationId);
 
     @Query("""
+            SELECT COUNT(s)
+            FROM Staff s
+            WHERE s.organization.id = :organizationId AND s.role = :role AND s.active = true
+            """)
+    long countActiveByOrganizationIdAndRole(UUID organizationId, Staff.Role role);
+
+    @Query("""
             UPDATE Staff
             SET lastLogin = :when
             WHERE id = :staffId

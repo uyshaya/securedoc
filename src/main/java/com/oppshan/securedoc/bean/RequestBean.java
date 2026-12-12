@@ -23,6 +23,7 @@ import org.primefaces.model.file.UploadedFile;
 import java.io.Serial;
 import java.io.Serializable;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -47,6 +48,10 @@ public class RequestBean implements Serializable {
 
     private static final Pattern EMAIL_REGEX =
             Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
+
+    // Residents are in the Philippines, so "today" for the date-of-birth
+    // cutoff is the Manila calendar day, wherever the JVM is hosted.
+    private static final ZoneId RESIDENT_ZONE = ZoneId.of("Asia/Manila");
 
     private static final long MAX_ID_IMAGE_BYTES = 5L * 1024 * 1024;
 
@@ -421,6 +426,14 @@ public class RequestBean implements Serializable {
             facesContext.validationFailed();
         }
 
+        // The picker blocks today and later via maxdate; this catches typed or
+        // crafted values. A birth date must be strictly before today.
+        if (dateOfBirth != null && !dateOfBirth.isBefore(today())) {
+            logger.debugf("Rejected details scene -- date of birth %s is not before today", dateOfBirth);
+            facesContext.addMessage(null, error(i18n.get("request.details.dob.not.past")));
+            facesContext.validationFailed();
+        }
+
         // Cross-field check: urban addresses have a street, rural ones often
         // only a sitio/purok -- one of the two is enough.
         if (isBlank(street) && isBlank(purok)) {
@@ -682,6 +695,15 @@ public class RequestBean implements Serializable {
         this.dateOfBirth = dateOfBirth;
     }
 
+    /**
+     * Latest selectable date of birth (yesterday, Manila time). Bound to
+     * the date picker's {@code maxdate} so today and future dates are
+     * disabled in the calendar.
+     */
+    public LocalDate getMaxDateOfBirth() {
+        return today().minusDays(1);
+    }
+
     @Nullable
     public String getSex() {
         return sex;
@@ -831,6 +853,10 @@ public class RequestBean implements Serializable {
         }
 
         return locality + ", " + organizationAddress.trim();
+    }
+
+    private static LocalDate today() {
+        return LocalDate.now(RESIDENT_ZONE);
     }
 
     private static boolean isBlank(@Nullable String value) {

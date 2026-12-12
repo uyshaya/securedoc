@@ -1,6 +1,7 @@
 package com.oppshan.securedoc.service;
 
 import com.oppshan.securedoc.dto.StaffView;
+import com.oppshan.securedoc.exception.BusinessException;
 import com.oppshan.securedoc.model.Staff;
 import com.oppshan.securedoc.repository.StaffRepository;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -17,6 +18,10 @@ import java.util.UUID;
  * staff creation lives in {@link AdminAuthService#createStaff} (called
  * from {@code AdminRegistrationBean}); this service only handles
  * activation / deactivation and role / deletion changes for existing rows.
+ *
+ * <p>Every organization keeps at least one active admin: deactivating,
+ * demoting or deleting the last one is refused with
+ * {@link BusinessException#lastActiveAdmin}.
  */
 @ApplicationScoped
 public class StaffManagementService {
@@ -41,6 +46,10 @@ public class StaffManagementService {
     @Transactional
     public void setActive(@NotNull UUID staffId, boolean active) {
         logger.tracef("Setting staff %s active flag to %s", staffId, active);
+        if (!active) {
+            requireAnotherActiveAdmin(staffId);
+        }
+
         staffRepo.setActive(staffId, active);
         logger.debugf("Updated staff %s active flag to %s", staffId, active);
     }
@@ -48,6 +57,10 @@ public class StaffManagementService {
     @Transactional
     public void changeRole(@NotNull UUID staffId, @NotNull Staff.Role role) {
         logger.tracef("Changing staff %s role to %s", staffId, role);
+        if (role != Staff.Role.ADMIN) {
+            requireAnotherActiveAdmin(staffId);
+        }
+
         staffRepo.setRole(staffId, role);
         logger.debugf("Updated staff %s role to %s", staffId, role);
     }
@@ -60,7 +73,29 @@ public class StaffManagementService {
     @Transactional
     public void deleteStaff(@NotNull UUID staffId) {
         logger.tracef("Deleting staff %s", staffId);
+        requireAnotherActiveAdmin(staffId);
+
         staffRepo.deleteById(staffId);
         logger.debugf("Deleted staff %s", staffId);
+    }
+
+    /**
+     * Throws when {@code staffId} is an active admin and no other active
+     * admin exists in the same organization -- i.e. when removing their
+     * admin access would leave the organization without one.
+     */
+    private void requireAnotherActiveAdmin(UUID staffId) {
+        final var staff = staffRepo.findById(staffId).orElse(null);
+        if (staff == null || staff.getRole() != Staff.Role.ADMIN || !staff.isActive()) {
+            return;
+        }
+
+        final var organizationId = staff.getOrganization().getId();
+        final var activeAdmins = staffRepo.countActiveByOrganizationIdAndRole(organizationId, Staff.Role.ADMIN);
+        if (activeAdmins <= 1) {
+            logger.debugf("Refused change to staff %s -- last active admin in organization %s",
+                    staffId, organizationId);
+            throw BusinessException.lastActiveAdmin(staff.getFullName());
+        }
     }
 }

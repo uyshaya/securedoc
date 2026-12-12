@@ -38,6 +38,7 @@ public class StaffManagementBean implements Serializable {
     private final Logger logger;
 
     private List<StaffView> staffList;
+    private StaffView pendingRoleChange;
 
     @Inject
     public StaffManagementBean(StaffManagementService staffManagementService,
@@ -57,7 +58,14 @@ public class StaffManagementBean implements Serializable {
     public void toggleActive(StaffView staff) {
         logger.tracef("Toggling active flag for staff %s (currently %s)", staff.getId(), staff.isActive());
         final var nextActiveState = !staff.isActive();
-        staffManagementService.setActive(staff.getId(), nextActiveState);
+        try {
+            staffManagementService.setActive(staff.getId(), nextActiveState);
+        } catch (BusinessException businessException) {
+            logger.debugf("Toggling staff %s failed with business error %s",
+                    staff.getId(), businessException.getMessageCode());
+            addBusinessError(businessException);
+            return;
+        }
         staff.setActive(nextActiveState);
 
         final var messageKey = nextActiveState ? "staff.activated" : "staff.deactivated";
@@ -66,17 +74,67 @@ public class StaffManagementBean implements Serializable {
     }
 
     /**
+     * First step of a role change: remembers the row whose dropdown was
+     * changed so the confirmation dialog can name it. Nothing is saved
+     * until {@link #confirmRoleChange()}.
+     */
+    public void requestRoleChange(StaffView staff) {
+        logger.tracef("Requesting confirmation to change staff %s role to %s", staff.getId(), staff.getRole());
+        pendingRoleChange = staff;
+    }
+
+    public void confirmRoleChange() {
+        if (pendingRoleChange == null) {
+            return;
+        }
+
+        final var staff = pendingRoleChange;
+        pendingRoleChange = null;
+        changeRole(staff);
+    }
+
+    /**
+     * Drops the pending change and reloads the list so the dropdown goes
+     * back to the stored role.
+     */
+    public void cancelRoleChange() {
+        logger.tracef("Cancelled role change for staff %s",
+                pendingRoleChange == null ? null : pendingRoleChange.getId());
+        pendingRoleChange = null;
+        reload();
+    }
+
+    public String getPendingRoleChangeMessage() {
+        if (pendingRoleChange == null) {
+            return "";
+        }
+
+        final var messageKey = pendingRoleChange.getRole() == Staff.Role.ADMIN
+                ? "staff.role.confirm.message.admin"
+                : "staff.role.confirm.message.staff";
+        return i18n.get(messageKey, pendingRoleChange.getFullName());
+    }
+
+    /**
      * Persists the new role for the row whose dropdown was changed.
      * The selection has already updated {@code staff.role} via JSF binding
-     * before this listener fires.
+     * before this listener fires, so a refused change reloads the list to
+     * put the dropdown back on the stored role.
      */
     public void changeRole(StaffView staff) {
         logger.tracef("Changing staff %s role to %s", staff.getId(), staff.getRole());
-        staffManagementService.changeRole(staff.getId(), staff.getRole());
+        try {
+            staffManagementService.changeRole(staff.getId(), staff.getRole());
+        } catch (BusinessException businessException) {
+            logger.debugf("Changing staff %s role failed with business error %s",
+                    staff.getId(), businessException.getMessageCode());
+            addBusinessError(businessException);
+            reload();
+            return;
+        }
 
-        final var roleLabelKey = staff.getRole() == Staff.Role.ADMIN ? "staff.role.admin" : "staff.role.staff";
         FacesContext.getCurrentInstance().addMessage(null,
-                info(i18n.get("staff.role.changed", staff.getFullName(), i18n.get(roleLabelKey))));
+                info(i18n.get("staff.role.changed", staff.getFullName(), roleLabel(staff.getRole()))));
     }
 
     public List<SelectItem> getRoleOptions() {
@@ -96,9 +154,7 @@ public class StaffManagementBean implements Serializable {
         } catch (BusinessException businessException) {
             logger.debugf("Deleting staff %s failed with business error %s",
                     staff.getId(), businessException.getMessageCode());
-            FacesContext.getCurrentInstance().addMessage(null,
-                    error(i18n.get(businessException.getMessageCode().getValue(),
-                            businessException.getArguments())));
+            addBusinessError(businessException);
         } catch (RuntimeException deleteFailure) {
             logger.warnf(deleteFailure, "Unexpected error while deleting staff %s", staff.getId());
             FacesContext.getCurrentInstance().addMessage(null,
@@ -113,6 +169,16 @@ public class StaffManagementBean implements Serializable {
     @PostConstruct
     void init() {
         reload();
+    }
+
+    private String roleLabel(Staff.Role role) {
+        return i18n.get(role == Staff.Role.ADMIN ? "staff.role.admin" : "staff.role.staff");
+    }
+
+    private void addBusinessError(BusinessException businessException) {
+        FacesContext.getCurrentInstance().addMessage(null,
+                error(i18n.get(businessException.getMessageCode().getValue(),
+                        businessException.getArguments())));
     }
 
     private static FacesMessage error(String summary) {

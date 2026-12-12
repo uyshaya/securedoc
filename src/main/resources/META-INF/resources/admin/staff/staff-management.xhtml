@@ -15,9 +15,9 @@
 
     <ui:define name="content">
 
-        <p:messages globalOnly="true" showSummary="true" showDetail="false" closable="true"/>
-
         <h:form id="staffForm">
+
+            <p:messages globalOnly="true" showSummary="true" showDetail="false" closable="true"/>
 
             <p:dataTable id="staffTable"
                          value="#{staffManagementBean.staffList}"
@@ -45,8 +45,9 @@
                     <p:selectOneMenu value="#{s.role}"
                                      disabled="#{s.id == authBean.authenticatedId}">
                         <f:selectItems value="#{staffManagementBean.roleOptions}"/>
-                        <p:ajax listener="#{staffManagementBean.changeRole(s)}"
-                                update="staffForm"/>
+                        <p:ajax listener="#{staffManagementBean.requestRoleChange(s)}"
+                                update=":roleConfirmForm"
+                                oncomplete="PF('roleConfirmW').show()"/>
                     </p:selectOneMenu>
                 </p:column>
 
@@ -61,7 +62,13 @@
                                      update="staffForm"
                                      process="@this"
                                      icon="#{s.active ? 'pi pi-ban' : 'pi pi-check'}"
-                                     styleClass="ui-button-flat"/>
+                                     styleClass="ui-button-flat">
+                        <!-- Approving a pending account needs no confirmation. -->
+                        <p:confirm header="#{msg['staff.deactivate.confirm.header']}"
+                                   message="#{i18n.get('staff.deactivate.confirm.message', s.fullName)}"
+                                   yesButtonLabel="#{msg['staff.action.deactivate']}"
+                                   disabled="#{not s.active}"/>
+                    </p:commandButton>
 
                     <p:commandButton value="#{msg['staff.action.delete']}"
                                      action="#{staffManagementBean.deleteStaff(s)}"
@@ -69,11 +76,50 @@
                                      process="@this"
                                      icon="pi pi-trash"
                                      styleClass="ui-button-flat"
-                                     rendered="#{s.id != authBean.authenticatedId}"
-                                     onclick="return confirm('#{i18n.get('staff.action.delete.confirm', s.fullName)}');"/>
+                                     rendered="#{s.id != authBean.authenticatedId}">
+                        <p:confirm header="#{msg['staff.delete.confirm.header']}"
+                                   message="#{i18n.get('staff.action.delete.confirm', s.fullName)}"
+                                   yesButtonLabel="#{msg['staff.action.delete']}"/>
+                    </p:commandButton>
                 </p:column>
             </p:dataTable>
 
+        </h:form>
+
+        <!-- Global confirm dialog for the Deactivate and Delete buttons. Each
+             <p:confirm> sets its own yesButtonLabel, since the dialog keeps
+             the last label it was given. -->
+        <p:confirmDialog global="true" showEffect="fade" hideEffect="fade" responsive="true">
+            <p:commandButton value="#{msg['staff.action.deactivate']}"
+                             type="button"
+                             styleClass="ui-confirmdialog-yes"/>
+            <p:commandButton value="#{msg['common.cancel']}"
+                             type="button"
+                             styleClass="ui-button-flat ui-confirmdialog-no"/>
+        </p:confirmDialog>
+
+        <!-- Role changes wait here until confirmed; Cancel reloads the table
+             so the dropdown shows the stored role again. -->
+        <h:form id="roleConfirmForm">
+            <p:confirmDialog widgetVar="roleConfirmW"
+                             header="#{msg['staff.role.confirm.header']}"
+                             message="#{staffManagementBean.pendingRoleChangeMessage}"
+                             closable="false"
+                             showEffect="fade"
+                             hideEffect="fade"
+                             responsive="true">
+                <p:commandButton value="#{msg['staff.role.confirm.yes']}"
+                                 action="#{staffManagementBean.confirmRoleChange()}"
+                                 process="@this"
+                                 update=":staffForm"
+                                 oncomplete="PF('roleConfirmW').hide()"/>
+                <p:commandButton value="#{msg['common.cancel']}"
+                                 action="#{staffManagementBean.cancelRoleChange()}"
+                                 process="@this"
+                                 update=":staffForm"
+                                 oncomplete="PF('roleConfirmW').hide()"
+                                 styleClass="ui-button-flat"/>
+            </p:confirmDialog>
         </h:form>
 
     </ui:define>
