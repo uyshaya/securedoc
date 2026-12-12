@@ -24,6 +24,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willThrow;
@@ -135,6 +136,91 @@ class StaffManagementServiceTest {
         entityManager.clear();
 
         assertThat(entityManager.find(Staff.class, staffId), is(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
+    @Transactional
+    void shouldRefuseDeactivatingLastActiveAdmin() {
+        final var organization = seedOrganization("MGT-LAD-");
+        final var admin = persistStaff(organization,
+                "sole.admin+" + System.nanoTime() + "@example.test", "Sol", "Admin")
+                .setRole(Staff.Role.ADMIN);
+        entityManager.flush();
+
+        final var refused = assertThrows(BusinessException.class,
+                () -> staffManagementService.setActive(admin.getId(), false));
+
+        assertThat(refused.getMessageCode(), is(MessageCode.STAFF_LAST_ACTIVE_ADMIN));
+        entityManager.refresh(admin);
+        assertThat(admin.isActive(), is(true));
+    }
+
+    @Test
+    @Transactional
+    void shouldDeactivateAdminWhenAnotherActiveAdminExists() {
+        final var organization = seedOrganization("MGT-2AD-");
+        final var nano = System.nanoTime();
+        final var admin = persistStaff(organization, "first.admin+" + nano + "@example.test", "First", "Admin")
+                .setRole(Staff.Role.ADMIN);
+        persistStaff(organization, "second.admin+" + nano + "@example.test", "Second", "Admin")
+                .setRole(Staff.Role.ADMIN);
+        entityManager.flush();
+
+        staffManagementService.setActive(admin.getId(), false);
+        entityManager.flush();
+        entityManager.refresh(admin);
+
+        assertThat(admin.isActive(), is(false));
+    }
+
+    @Test
+    @Transactional
+    void shouldNotCountInactiveAdminsAsRemainingAdmin() {
+        final var organization = seedOrganization("MGT-IAD-");
+        final var nano = System.nanoTime();
+        final var admin = persistStaff(organization, "active.admin+" + nano + "@example.test", "Active", "Admin")
+                .setRole(Staff.Role.ADMIN);
+        persistStaff(organization, "inactive.admin+" + nano + "@example.test", "Inactive", "Admin")
+                .setRole(Staff.Role.ADMIN)
+                .setActive(false);
+        entityManager.flush();
+
+        final var refused = assertThrows(BusinessException.class,
+                () -> staffManagementService.setActive(admin.getId(), false));
+
+        assertThat(refused.getMessageCode(), is(MessageCode.STAFF_LAST_ACTIVE_ADMIN));
+    }
+
+    @Test
+    @Transactional
+    void shouldRefuseDemotingLastActiveAdmin() {
+        final var organization = seedOrganization("MGT-LDM-");
+        final var admin = persistStaff(organization,
+                "demote.me+" + System.nanoTime() + "@example.test", "Dem", "Admin")
+                .setRole(Staff.Role.ADMIN);
+        entityManager.flush();
+
+        final var refused = assertThrows(BusinessException.class,
+                () -> staffManagementService.changeRole(admin.getId(), Staff.Role.STAFF));
+
+        assertThat(refused.getMessageCode(), is(MessageCode.STAFF_LAST_ACTIVE_ADMIN));
+        entityManager.refresh(admin);
+        assertThat(admin.getRole(), is(Staff.Role.ADMIN));
+    }
+
+    @Test
+    @Transactional
+    void shouldRefuseDeletingLastActiveAdmin() {
+        final var organization = seedOrganization("MGT-LDL-");
+        final var admin = persistStaff(organization,
+                "keep.me+" + System.nanoTime() + "@example.test", "Kee", "Admin")
+                .setRole(Staff.Role.ADMIN);
+        entityManager.flush();
+
+        final var refused = assertThrows(BusinessException.class,
+                () -> staffManagementService.deleteStaff(admin.getId()));
+
+        assertThat(refused.getMessageCode(), is(MessageCode.STAFF_LAST_ACTIVE_ADMIN));
     }
 
     /**

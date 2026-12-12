@@ -33,6 +33,7 @@ public enum MessageCode {
 
     // -- Staff management ----------------------------------------
     STAFF_DELETE_FAILED("staff.delete.failed"),
+    STAFF_LAST_ACTIVE_ADMIN("staff.last.active.admin"),
 
     // -- Template management -------------------------------------
     TEMPLATE_UNKNOWN_ORGANIZATION("template.unknown.organization"),

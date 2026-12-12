@@ -107,6 +107,10 @@ public class BusinessException extends RuntimeException {
         return new BusinessException(MessageCode.STAFF_DELETE_FAILED, cause, staffName);
     }
 
+    public static BusinessException lastActiveAdmin(Object staffName) {
+        return new BusinessException(MessageCode.STAFF_LAST_ACTIVE_ADMIN, staffName);
+    }
+
     // -- Template management -------------------------------------
 
     public static BusinessException templateUploadNoActiveOrganization() {

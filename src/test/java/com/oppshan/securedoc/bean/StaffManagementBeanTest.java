@@ -35,6 +35,7 @@ import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -144,6 +145,52 @@ class StaffManagementBeanTest {
     }
 
     @Test
+    void shouldSaveRoleOnlyAfterConfirmation() {
+        final var staff = new StaffView()
+                .setId(UUID.randomUUID())
+                .setFullName("Alice A")
+                .setRole(Staff.Role.ADMIN);
+
+        bean.requestRoleChange(staff);
+
+        then(staffService).should(never()).changeRole(any(), any());
+        assertThat(bean.getPendingRoleChangeMessage(), is("staff.role.confirm.message.admin"));
+
+        bean.confirmRoleChange();
+
+        then(staffService).should().changeRole(staff.getId(), Staff.Role.ADMIN);
+        assertThat(bean.getPendingRoleChangeMessage(), is(""));
+    }
+
+    @Test
+    void shouldDescribeLostAccessWhenDemotingToStaff() {
+        final var staff = new StaffView()
+                .setId(UUID.randomUUID())
+                .setFullName("Alice A")
+                .setRole(Staff.Role.STAFF);
+
+        bean.requestRoleChange(staff);
+
+        assertThat(bean.getPendingRoleChangeMessage(), is("staff.role.confirm.message.staff"));
+    }
+
+    @Test
+    void shouldReloadWithoutSavingWhenRoleChangeCancelled() {
+        final var staff = new StaffView()
+                .setId(UUID.randomUUID())
+                .setFullName("Alice A")
+                .setRole(Staff.Role.ADMIN);
+        given(staffService.listByOrganization(activeOrgId)).willReturn(List.of());
+
+        bean.requestRoleChange(staff);
+        bean.cancelRoleChange();
+        bean.confirmRoleChange();
+
+        then(staffService).should(never()).changeRole(any(), any());
+        then(staffService).should().listByOrganization(activeOrgId);
+    }
+
+    @Test
     void shouldDeleteStaff() {
         final var staff = new StaffView()
                 .setId(UUID.randomUUID())
@@ -173,6 +220,40 @@ class StaffManagementBeanTest {
 
         assertThat(capturedMessages.getFirst().getSummary(),
                 containsString("staff.delete.failed"));
+    }
+
+    @Test
+    void shouldKeepStaffActiveAndShowErrorWhenDeactivationRefused() {
+        final var staff = new StaffView()
+                .setId(UUID.randomUUID())
+                .setFullName("Alice A")
+                .setRole(Staff.Role.ADMIN)
+                .setActive(true);
+        willThrow(BusinessException.lastActiveAdmin("Alice A"))
+                .given(staffService).setActive(staff.getId(), false);
+
+        bean.toggleActive(staff);
+
+        assertThat(staff.isActive(), is(true));
+        assertThat(capturedMessages.getFirst().getSeverity(), is(FacesMessage.SEVERITY_ERROR));
+        assertThat(capturedMessages.getFirst().getSummary(), containsString("staff.last.active.admin"));
+    }
+
+    @Test
+    void shouldReloadAndShowErrorWhenRoleChangeRefused() {
+        final var staff = new StaffView()
+                .setId(UUID.randomUUID())
+                .setFullName("Alice A")
+                .setRole(Staff.Role.STAFF);
+        willThrow(BusinessException.lastActiveAdmin("Alice A"))
+                .given(staffService).changeRole(staff.getId(), Staff.Role.STAFF);
+        given(staffService.listByOrganization(activeOrgId)).willReturn(List.of());
+
+        bean.changeRole(staff);
+
+        then(staffService).should().listByOrganization(activeOrgId);
+        assertThat(capturedMessages.getFirst().getSeverity(), is(FacesMessage.SEVERITY_ERROR));
+        assertThat(capturedMessages.getFirst().getSummary(), containsString("staff.last.active.admin"));
     }
 
     /**
