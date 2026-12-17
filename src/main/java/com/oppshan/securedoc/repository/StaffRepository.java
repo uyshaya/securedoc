@@ -38,12 +38,16 @@ public interface StaffRepository
             """)
     List<Staff> listByOrganizationId(UUID organizationId);
 
+    // Counts everyone with admin access (ADMIN or OWNER) -- see Staff.Role.hasAdminAccess().
     @Query("""
-            SELECT COUNT(s)
-            FROM Staff s
-            WHERE s.organization.id = :organizationId AND s.role = :role AND s.active = true
+            SELECT COUNT(staff)
+            FROM Staff staff
+            WHERE staff.organization.id = :organizationId
+              AND staff.role IN (com.oppshan.securedoc.model.Staff.Role.ADMIN,
+                                 com.oppshan.securedoc.model.Staff.Role.OWNER)
+              AND staff.active = true
             """)
-    long countActiveByOrganizationIdAndRole(UUID organizationId, Staff.Role role);
+    long countActiveAdminsByOrganizationId(UUID organizationId);
 
     @Query("""
             UPDATE Staff

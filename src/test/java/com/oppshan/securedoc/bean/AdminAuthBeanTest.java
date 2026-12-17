@@ -322,10 +322,69 @@ class AdminAuthBeanTest {
     }
 
     @Test
+    void shouldGrantAdminAccessButNotOwnershipToAdmin() {
+        authenticateAs(Staff.Role.ADMIN);
+
+        assertThat(adminAuthBean.isAdmin(), is(true));
+        assertThat(adminAuthBean.isOwner(), is(false));
+    }
+
+    @Test
+    void shouldGrantAdminAccessAndOwnershipToOwner() {
+        authenticateAs(Staff.Role.OWNER);
+
+        assertThat(adminAuthBean.isAdmin(), is(true));
+        assertThat(adminAuthBean.isOwner(), is(true));
+    }
+
+    @Test
+    void shouldGrantNeitherAdminAccessNorOwnershipToStaff() {
+        authenticateAs(Staff.Role.STAFF);
+
+        assertThat(adminAuthBean.isAdmin(), is(false));
+        assertThat(adminAuthBean.isOwner(), is(false));
+    }
+
+    @Test
+    void shouldGrantNothingAndShowNoRoleLabelWhenSignedOut() {
+        assertThat(adminAuthBean.isAdmin(), is(false));
+        assertThat(adminAuthBean.isOwner(), is(false));
+        assertThat(adminAuthBean.getRoleLabel(), is(""));
+    }
+
+    @Test
+    void shouldTranslateRoleLabelFromRoleMessageKey() {
+        authenticateAs(Staff.Role.OWNER);
+        assertThat(adminAuthBean.getRoleLabel(), is("staff.role.owner"));
+
+        authenticateAs(Staff.Role.ADMIN);
+        assertThat(adminAuthBean.getRoleLabel(), is("staff.role.admin"));
+
+        authenticateAs(Staff.Role.STAFF);
+        assertThat(adminAuthBean.getRoleLabel(), is("staff.role.staff"));
+    }
+
+    @Test
     void shouldExposeOrgCodeForSlugAwareLinks() {
         given(organizationBean.getActiveCode()).willReturn(TENANT_SLUG);
 
         assertThat(adminAuthBean.getOrgCode(), is(TENANT_SLUG));
+    }
+
+    /**
+     * Signs a staff member in, then refreshes the session so its cached role
+     * is {@code role}, the way {@code AdminAuthFilter} does on each request.
+     */
+    private void authenticateAs(Staff.Role role) {
+        final var staffId = adminAuthBean.isAuthenticated()
+                ? adminAuthBean.getAuthenticatedId()
+                : primeAuthenticatedStaff(UUID.randomUUID(), true);
+        given(authService.findById(staffId)).willReturn(Optional.of(new StaffView()
+                .setId(staffId)
+                .setActive(true)
+                .setRole(role)
+                .setFullName("HW")));
+        assertThat(adminAuthBean.refreshFromDb(), is(true));
     }
 
     private static OrganizationView tenantView() {

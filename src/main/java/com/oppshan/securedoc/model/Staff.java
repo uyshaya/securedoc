@@ -122,7 +122,7 @@ public class Staff
     @Enumerated(EnumType.STRING)
     @Column(name = "role",
             nullable = false,
-            columnDefinition = "ENUM('STAFF','ADMIN') NOT NULL DEFAULT 'STAFF'")
+            columnDefinition = "ENUM('STAFF','ADMIN','OWNER') NOT NULL DEFAULT 'STAFF'")
     @NotNull
     private Role role = Role.STAFF;
 
@@ -373,18 +373,35 @@ public class Staff
                 .toString();
     }
 
+    /**
+     * Staff roles. OWNER has everything ADMIN
+     * has, plus the owner-only pages (certificates); there is at most one
+     * per organization, and it changes hands only through
+     * {@code StaffManagementService#transferOwnership}.
+     */
     public enum Role {
-        ADMIN("Admin"),
-        STAFF("Staff");
+        ADMIN("staff.role.admin"),
+        STAFF("staff.role.staff"),
+        OWNER("staff.role.owner");
 
-        private final String label;
+        private final String messageKey;
 
-        Role(String label) {
-            this.label = label;
+        Role(String messageKey) {
+            this.messageKey = messageKey;
         }
 
-        public String getLabel() {
-            return label;
+        /**
+         * Key of the role's display name in {@code messages.properties}.
+         */
+        public String getMessageKey() {
+            return messageKey;
+        }
+
+        /**
+         * True for the roles allowed on admin-only pages: ADMIN and OWNER.
+         */
+        public boolean hasAdminAccess() {
+            return this == ADMIN || this == OWNER;
         }
     }
 }

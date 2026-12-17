@@ -25,8 +25,9 @@ import java.util.UUID;
  * Backs /admin/staff/staff-management.xhtml. Admin-only -- enforced by
  * {@code AdminAuthFilter} for the /admin/staff/* path prefix. Handles
  * activation/deactivation (i.e. approving pending registrations or
- * disabling existing accounts) and deletion. Self-service registration
- * is the only way new staff rows are created.
+ * disabling existing accounts), role changes, ownership transfer and
+ * deletion. Self-service registration is the only way new staff rows are
+ * created.
  */
 @Named
 @ViewScoped
@@ -37,6 +38,7 @@ public class StaffManagementBean implements Serializable {
 
     private final StaffManagementService staffManagementService;
     private final OrganizationBean organizationBean;
+    private final AdminAuthBean adminAuthBean;
     private final I18n i18n;
     private final Logger logger;
 
@@ -54,16 +56,18 @@ public class StaffManagementBean implements Serializable {
     @Inject
     public StaffManagementBean(StaffManagementService staffManagementService,
                                OrganizationBean organizationBean,
+                               AdminAuthBean adminAuthBean,
                                I18n i18n,
                                Logger logger) {
         this.staffManagementService = staffManagementService;
         this.organizationBean = organizationBean;
+        this.adminAuthBean = adminAuthBean;
         this.i18n = i18n;
         this.logger = logger;
     }
 
     protected StaffManagementBean() {
-        this(null, null, null, null);
+        this(null, null, null, null, null);
     }
 
     public void toggleActive(StaffView staff) {
@@ -147,6 +151,28 @@ public class StaffManagementBean implements Serializable {
         );
     }
 
+    /**
+     * Hands ownership to {@code staff}: they become OWNER and the signed-in
+     * owner becomes ADMIN. The page asks for confirmation first.
+     */
+    public void transferOwnership(StaffView staff) {
+        logger.tracef("Transferring ownership to staff %s", staff.getId());
+        try {
+            staffManagementService.transferOwnership(organizationBean.getActiveId(),
+                    adminAuthBean.getAuthenticatedId(), staff.getId());
+        } catch (BusinessException businessException) {
+            logger.debugf("Transferring ownership to staff %s failed with business error %s",
+                    staff.getId(), businessException.getMessageCode());
+            addBusinessError(businessException);
+            return;
+        }
+
+        adminAuthBean.refreshFromDb();
+        reload();
+        FacesContext.getCurrentInstance().addMessage(null,
+                info(i18n.get("staff.ownership.transferred", staff.getFullName())));
+    }
+
     public void deleteStaff(StaffView staff) {
         logger.tracef("Deleting staff %s", staff.getId());
         try {
@@ -170,20 +196,39 @@ public class StaffManagementBean implements Serializable {
     }
 
     /**
-     * True when {@code staff} is the organization's only active admin, so
-     * the page disables their Deactivate button. The service enforces the
-     * same rule ({@code StaffManagementService#setActive}); this only keeps
-     * the button from looking available.
+     * True when {@code staff} is the organization's only active member with
+     * admin access (ADMIN or OWNER), so the page disables their Deactivate
+     * button. The service enforces the same rule
+     * ({@code StaffManagementService#setActive}); this only keeps the button
+     * from looking available.
      */
     public boolean isLastActiveAdmin(StaffView staff) {
-        if (!staff.isActive() || staff.getRole() != Staff.Role.ADMIN) {
+        if (!staff.isActive() || !staff.getRole().hasAdminAccess()) {
             return false;
         }
 
         final var activeAdmins = staffList.stream()
-                .filter(member -> member.isActive() && member.getRole() == Staff.Role.ADMIN)
+                .filter(member -> member.isActive() && member.getRole().hasAdminAccess())
                 .count();
         return activeAdmins <= 1;
+    }
+
+    /**
+     * True for the owner's row, which shows an "Owner" label in place of the
+     * role dropdown and has no Deactivate or Delete button.
+     */
+    public boolean isOwner(StaffView staff) {
+        return staff.getRole() == Staff.Role.OWNER;
+    }
+
+    /**
+     * True when the signed-in owner may hand ownership to {@code staff}:
+     * only active admins can become the owner.
+     */
+    public boolean canBecomeOwner(StaffView staff) {
+        return adminAuthBean.isOwner()
+                && staff.isActive()
+                && staff.getRole() == Staff.Role.ADMIN;
     }
 
     @PostConstruct
@@ -213,7 +258,7 @@ public class StaffManagementBean implements Serializable {
     }
 
     private String roleLabel(Staff.Role role) {
-        return i18n.get(role == Staff.Role.ADMIN ? "staff.role.admin" : "staff.role.staff");
+        return i18n.get(role.getMessageKey());
     }
 
     private void addBusinessError(BusinessException businessException) {

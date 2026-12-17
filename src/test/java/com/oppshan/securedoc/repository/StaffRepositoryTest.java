@@ -205,6 +205,30 @@ class StaffRepositoryTest {
         assertThat(staff.getRole(), is(Staff.Role.ADMIN));
     }
 
+    @Test
+    @Transactional
+    void shouldCountActiveAdminsAndOwnerButNotStaffOrInactiveOrOtherOrganizations() {
+        final var organization = seedOrganization("CNT-");
+        final var otherOrganization = seedOrganization("CNT-OTHER-");
+        final var nano = System.nanoTime();
+        staffRepository.insertWithSession(newStaff(organization, "owner+" + nano + "@example.test")
+                .setRole(Staff.Role.OWNER));
+        staffRepository.insertWithSession(newStaff(organization, "admin+" + nano + "@example.test")
+                .setRole(Staff.Role.ADMIN));
+        staffRepository.insertWithSession(newStaff(organization, "inactive.admin+" + nano + "@example.test")
+                .setRole(Staff.Role.ADMIN)
+                .setActive(false));
+        staffRepository.insertWithSession(newStaff(organization, "staff+" + nano + "@example.test")
+                .setRole(Staff.Role.STAFF));
+        staffRepository.insertWithSession(newStaff(otherOrganization, "other.admin+" + nano + "@example.test")
+                .setRole(Staff.Role.ADMIN));
+        entityManager.flush();
+
+        final var activeAdmins = staffRepository.countActiveAdminsByOrganizationId(organization.getId());
+
+        assertThat(activeAdmins, is(2L));
+    }
+
     private Organization seedOrganization(String codePrefix) {
         final var organization = new Organization()
                 .setType(Organization.Type.BARANGAY)

@@ -69,11 +69,16 @@ public class AdminAuthFilter implements Filter {
             "/residents/"
     );
 
+    private static final Set<String> OWNER_ONLY_TAIL_PREFIXES = Set.of(
+            "/certificates/"
+    );
+
     // Subdirectory names under META-INF/resources/admin/. The filter must
     // never confuse these with tenant slugs, because postback URLs JSF emits
     // for forms on those pages (e.g., /admin/staff/staff-management.xhtml)
     // start with the subdir name and would otherwise resolve as a bad slug.
     private static final Set<String> RESERVED_ADMIN_SUBDIRS = Set.of(
+            "certificates",
             "residents",
             "staff"
     );
@@ -256,12 +261,28 @@ public class AdminAuthFilter implements Filter {
             return false;
         }
 
-        if (isAdminOnly(tail) && !adminAuthBean.isAdmin()) {
-            logger.debugf("Denied admin-only path /admin/%s%s to non-admin staff %s",
-                    slug, tail, adminAuthBean.getAuthenticatedId());
+        if (!isAllowedForRole(tail)) {
+            logger.debugf("Denied /admin/%s%s to staff %s (role %s)",
+                    slug, tail, adminAuthBean.getAuthenticatedId(), adminAuthBean.getRole());
             response.sendRedirect(request.getContextPath()
                     + "/admin/" + urlEncode(slug) + "/dashboard.xhtml?denied=1");
             return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Role gate for an authenticated request: admin-only paths need ADMIN or
+     * OWNER, owner-only paths need OWNER.
+     */
+    private boolean isAllowedForRole(String tail) {
+        if (startsWithAny(tail, OWNER_ONLY_TAIL_PREFIXES)) {
+            return adminAuthBean.isOwner();
+        }
+
+        if (startsWithAny(tail, ADMIN_ONLY_TAIL_PREFIXES)) {
+            return adminAuthBean.isAdmin();
         }
 
         return true;
@@ -317,8 +338,8 @@ public class AdminAuthFilter implements Filter {
         return candidate;
     }
 
-    private static boolean isAdminOnly(String tail) {
-        for (final var prefix : ADMIN_ONLY_TAIL_PREFIXES) {
+    private static boolean startsWithAny(String tail, Set<String> prefixes) {
+        for (final var prefix : prefixes) {
             if (tail.startsWith(prefix)) {
                 return true;
             }

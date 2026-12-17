@@ -34,6 +34,10 @@ public enum MessageCode {
     // -- Staff management ----------------------------------------
     STAFF_DELETE_FAILED("staff.delete.failed"),
     STAFF_LAST_ACTIVE_ADMIN("staff.last.active.admin"),
+    STAFF_OWNER_PROTECTED("staff.owner.protected"),
+    STAFF_OWNER_ROLE_NOT_ASSIGNABLE("staff.owner.role.not.assignable"),
+    STAFF_OWNERSHIP_TRANSFER_NOT_OWNER("staff.ownership.transfer.not.owner"),
+    STAFF_OWNERSHIP_TRANSFER_INVALID_TARGET("staff.ownership.transfer.invalid.target"),
 
     // -- Template management -------------------------------------
     TEMPLATE_UNKNOWN_ORGANIZATION("template.unknown.organization"),
