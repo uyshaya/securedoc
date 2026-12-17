@@ -111,6 +111,22 @@ public class BusinessException extends RuntimeException {
         return new BusinessException(MessageCode.STAFF_LAST_ACTIVE_ADMIN, staffName);
     }
 
+    public static BusinessException ownerProtected(Object staffName) {
+        return new BusinessException(MessageCode.STAFF_OWNER_PROTECTED, staffName);
+    }
+
+    public static BusinessException ownerRoleNotAssignable() {
+        return new BusinessException(MessageCode.STAFF_OWNER_ROLE_NOT_ASSIGNABLE);
+    }
+
+    public static BusinessException ownershipTransferNotOwner() {
+        return new BusinessException(MessageCode.STAFF_OWNERSHIP_TRANSFER_NOT_OWNER);
+    }
+
+    public static BusinessException ownershipTransferInvalidTarget() {
+        return new BusinessException(MessageCode.STAFF_OWNERSHIP_TRANSFER_INVALID_TARGET);
+    }
+
     // -- Template management -------------------------------------
 
     public static BusinessException templateUploadNoActiveOrganization() {

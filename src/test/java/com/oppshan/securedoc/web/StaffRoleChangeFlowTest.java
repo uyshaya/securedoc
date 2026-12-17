@@ -38,9 +38,10 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.verify;
 
 /**
- * End-to-end check of the staff page's role change over real HTTP: sign in
+ * End-to-end checks of the staff page's role actions over real HTTP: sign in
  * (password + OTP), pick a role in a row's dropdown the way PrimeFaces
- * posts it, confirm in the dialog, and read the stored role back.
+ * posts it, confirm in the dialog, and read the stored role back; and hand
+ * ownership to an admin with "Make owner".
  *
  * <p>Guards the JSF wiring that unit tests can't see -- e.g. binding the
  * dropdown to a property EL cannot write, which fails the ajax request in
@@ -150,6 +151,71 @@ class StaffRoleChangeFlowTest {
         final var storedRole = QuarkusTransaction.requiringNew()
                 .call(() -> staffRepository.findById(staffId.get()).orElseThrow().getRole());
         assertThat(storedRole, is(Staff.Role.ADMIN));
+    }
+
+    @Test
+    void shouldHandOwnershipToAdminWithMakeOwner() throws Exception {
+        final var nano = System.nanoTime();
+        final var slug = "owner-flow-" + nano;
+        final var ownerEmail = "flow.owner+" + nano + "@example.test";
+        final var adminEmail = "flow.admin+" + nano + "@example.test";
+        final var ownerId = new AtomicReference<UUID>();
+        final var adminId = new AtomicReference<UUID>();
+
+        QuarkusTransaction.requiringNew().run(() -> {
+            final var organization = new Organization()
+                    .setType(Organization.Type.BARANGAY)
+                    .setName("Owner Flow Barangay " + nano)
+                    .setCode(slug)
+                    .setActive(true);
+            organizationRepository.insertWithSession(organization);
+            final var owner = new Staff()
+                    .setOrganization(organization)
+                    .setFirstName("Olive")
+                    .setLastName("Owner")
+                    .setEmail(ownerEmail)
+                    .setPasswordHash(passwordService.hash(PASSWORD))
+                    .setRole(Staff.Role.OWNER)
+                    .setActive(true);
+            staffRepository.insertWithSession(owner);
+            ownerId.set(owner.getId());
+            final var admin = new Staff()
+                    .setOrganization(organization)
+                    .setFirstName("Adam")
+                    .setLastName("Admin")
+                    .setEmail(adminEmail)
+                    .setPasswordHash(passwordService.hash(PASSWORD))
+                    .setRole(Staff.Role.ADMIN)
+                    .setActive(true);
+            staffRepository.insertWithSession(admin);
+            adminId.set(admin.getId());
+        });
+
+        signIn(slug, ownerEmail);
+
+        final var staffPage = get("/admin/" + slug + "/staff/staff-management.xhtml").body();
+        assertThat(staffPage, containsString(adminEmail));
+        // The owner's row shows a label instead of a dropdown, so the only
+        // dropdown on the page is the admin's.
+        assertThat(staffPage.split("<select id=").length, is(2));
+
+        // The confirm dialog is client-side; Yes submits the button itself.
+        final var makeOwnerButton = buttonId(staffPage, "Make owner");
+        final var transfer = formFields(staffPage, "staffForm");
+        transfer.put("jakarta.faces.partial.ajax", "true");
+        transfer.put("jakarta.faces.source", makeOwnerButton);
+        transfer.put("jakarta.faces.partial.execute", makeOwnerButton);
+        transfer.put("jakarta.faces.partial.render", "staffForm");
+        transfer.put(makeOwnerButton, makeOwnerButton);
+        final var transferResponse = post(formAction(staffPage, "staffForm"), transfer, true).body();
+
+        assertThat(transferResponse, not(containsString("<error>")));
+        assertThat(transferResponse, containsString("Adam Admin is now the owner."));
+        final var storedRoles = QuarkusTransaction.requiringNew().call(() -> Map.of(
+                "owner", staffRepository.findById(ownerId.get()).orElseThrow().getRole(),
+                "admin", staffRepository.findById(adminId.get()).orElseThrow().getRole()));
+        assertThat(storedRoles.get("owner"), is(Staff.Role.ADMIN));
+        assertThat(storedRoles.get("admin"), is(Staff.Role.OWNER));
     }
 
     private void signIn(String slug, String email) throws Exception {

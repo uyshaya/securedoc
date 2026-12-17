@@ -21,74 +21,91 @@
 
             <p:dataTable id="staffTable"
                          value="#{staffManagementBean.staffList}"
-                         var="s"
+                         var="staff"
                          emptyMessage="#{i18n.get('staff.table.empty', systemConfigBean.orgLabelLower)}">
 
                 <p:column headerText="#{msg['staff.column.name']}">
-                    <h:outputText value="#{s.fullName}"/>
+                    <h:outputText value="#{staff.fullName}"/>
                 </p:column>
 
                 <p:column headerText="#{msg['staff.column.email']}">
-                    <h:outputText value="#{s.email}"/>
+                    <h:outputText value="#{staff.email}"/>
                 </p:column>
 
                 <p:column headerText="#{msg['staff.column.last.login']}">
-                    <h:panelGroup rendered="#{s.lastLogin != null}">
-                        <time datetime="#{s.lastLogin}" class="local-time" data-format="relative">
-                            <h:outputText value="#{s.lastLogin}"/>
+                    <h:panelGroup rendered="#{staff.lastLogin != null}">
+                        <time datetime="#{staff.lastLogin}" class="local-time" data-format="relative">
+                            <h:outputText value="#{staff.lastLogin}"/>
                         </time>
                     </h:panelGroup>
-                    <h:outputText value="#{msg['staff.last.login.never']}" rendered="#{s.lastLogin == null}"/>
+                    <h:outputText value="#{msg['staff.last.login.never']}" rendered="#{staff.lastLogin == null}"/>
                 </p:column>
 
                 <p:column headerText="#{msg['staff.column.role']}">
-                    <p:selectOneMenu value="#{staffManagementBean.roleSelections[s.id]}"
-                                     disabled="#{s.id == authBean.authenticatedId}">
+                    <!-- The owner's role only changes through "Make owner". -->
+                    <h:outputText value="#{msg['staff.role.owner']}"
+                                  rendered="#{staffManagementBean.isOwner(staff)}"/>
+                    <p:selectOneMenu value="#{staffManagementBean.roleSelections[staff.id]}"
+                                     disabled="#{staff.id == authBean.authenticatedId}"
+                                     rendered="#{not staffManagementBean.isOwner(staff)}">
                         <f:selectItems value="#{staffManagementBean.roleOptions}"/>
-                        <p:ajax listener="#{staffManagementBean.requestRoleChange(s)}"
+                        <p:ajax listener="#{staffManagementBean.requestRoleChange(staff)}"
                                 update=":roleConfirmForm"
                                 oncomplete="PF('roleConfirmW').show()"/>
                     </p:selectOneMenu>
                 </p:column>
 
                 <p:column headerText="#{msg['staff.column.status']}">
-                    <h:outputText value="#{s.active ? msg['staff.status.active'] : msg['staff.status.inactive']}"
-                                  style="color:#{s.active ? 'var(--green)' : 'var(--tx-m)'}"/>
+                    <h:outputText value="#{staff.active ? msg['staff.status.active'] : msg['staff.status.inactive']}"
+                                  style="color:#{staff.active ? 'var(--green)' : 'var(--tx-m)'}"/>
                 </p:column>
 
                 <p:column headerText="#{msg['staff.column.actions']}" style="white-space:nowrap">
-                    <p:commandButton value="#{s.active ? msg['staff.action.deactivate'] : msg['staff.action.approve']}"
-                                     action="#{staffManagementBean.toggleActive(s)}"
-                                     disabled="#{staffManagementBean.isLastActiveAdmin(s)}"
-                                     title="#{staffManagementBean.isLastActiveAdmin(s) ? msg['staff.deactivate.lastAdmin.hint'] : ''}"
+                    <p:commandButton value="#{staff.active ? msg['staff.action.deactivate'] : msg['staff.action.approve']}"
+                                     action="#{staffManagementBean.toggleActive(staff)}"
+                                     disabled="#{staffManagementBean.isLastActiveAdmin(staff)}"
+                                     title="#{staffManagementBean.isLastActiveAdmin(staff) ? msg['staff.deactivate.lastAdmin.hint'] : ''}"
                                      update="staffForm"
                                      process="@this"
-                                     icon="#{s.active ? 'pi pi-ban' : 'pi pi-check'}"
-                                     styleClass="ui-button-flat">
+                                     icon="#{staff.active ? 'pi pi-ban' : 'pi pi-check'}"
+                                     styleClass="ui-button-flat"
+                                     rendered="#{not staffManagementBean.isOwner(staff)}">
                         <!-- Approving a pending account needs no confirmation. -->
                         <p:confirm header="#{msg['staff.deactivate.confirm.header']}"
-                                   message="#{i18n.get('staff.deactivate.confirm.message', s.fullName)}"
+                                   message="#{i18n.get('staff.deactivate.confirm.message', staff.fullName)}"
                                    yesButtonLabel="#{msg['staff.action.deactivate']}"
-                                   disabled="#{not s.active}"/>
+                                   disabled="#{not staff.active}"/>
                     </p:commandButton>
 
                     <p:commandButton value="#{msg['staff.action.delete']}"
-                                     action="#{staffManagementBean.deleteStaff(s)}"
+                                     action="#{staffManagementBean.deleteStaff(staff)}"
                                      update="staffForm"
                                      process="@this"
                                      icon="pi pi-trash"
                                      styleClass="ui-button-flat"
-                                     rendered="#{s.id != authBean.authenticatedId}">
+                                     rendered="#{staff.id != authBean.authenticatedId and not staffManagementBean.isOwner(staff)}">
                         <p:confirm header="#{msg['staff.delete.confirm.header']}"
-                                   message="#{i18n.get('staff.action.delete.confirm', s.fullName)}"
+                                   message="#{i18n.get('staff.action.delete.confirm', staff.fullName)}"
                                    yesButtonLabel="#{msg['staff.action.delete']}"/>
+                    </p:commandButton>
+
+                    <p:commandButton value="#{msg['staff.action.make.owner']}"
+                                     action="#{staffManagementBean.transferOwnership(staff)}"
+                                     update="staffForm"
+                                     process="@this"
+                                     icon="pi pi-star"
+                                     styleClass="ui-button-flat"
+                                     rendered="#{staffManagementBean.canBecomeOwner(staff)}">
+                        <p:confirm header="#{msg['staff.ownership.confirm.header']}"
+                                   message="#{i18n.get('staff.ownership.confirm.message', staff.fullName)}"
+                                   yesButtonLabel="#{msg['staff.action.make.owner']}"/>
                     </p:commandButton>
                 </p:column>
             </p:dataTable>
 
         </h:form>
 
-        <!-- Global confirm dialog for the Deactivate and Delete buttons. Each
+        <!-- Global confirm dialog for the Deactivate, Delete and Make owner buttons. Each
              <p:confirm> sets its own yesButtonLabel, since the dialog keeps
              the last label it was given. -->
         <p:confirmDialog global="true" showEffect="fade" hideEffect="fade" responsive="true">

@@ -223,6 +223,44 @@ class StaffManagementServiceTest {
         assertThat(refused.getMessageCode(), is(MessageCode.STAFF_LAST_ACTIVE_ADMIN));
     }
 
+    @Test
+    @Transactional
+    void shouldDeactivateAdminWhenOwnerIsTheOtherActiveAdmin() {
+        final var organization = seedOrganization("MGT-OWN-");
+        final var nano = System.nanoTime();
+        persistStaff(organization, "the.owner+" + nano + "@example.test", "Olive", "Owner")
+                .setRole(Staff.Role.OWNER);
+        final var admin = persistStaff(organization, "the.admin+" + nano + "@example.test", "Adam", "Admin")
+                .setRole(Staff.Role.ADMIN);
+        entityManager.flush();
+
+        staffManagementService.setActive(admin.getId(), false);
+        entityManager.flush();
+        entityManager.refresh(admin);
+
+        assertThat(admin.isActive(), is(false));
+    }
+
+    @Test
+    @Transactional
+    void shouldTransferOwnershipAndPersistBothRoles() {
+        final var organization = seedOrganization("MGT-XFR-");
+        final var nano = System.nanoTime();
+        final var owner = persistStaff(organization, "old.owner+" + nano + "@example.test", "Olive", "Owner")
+                .setRole(Staff.Role.OWNER);
+        final var admin = persistStaff(organization, "new.owner+" + nano + "@example.test", "Adam", "Admin")
+                .setRole(Staff.Role.ADMIN);
+        entityManager.flush();
+
+        staffManagementService.transferOwnership(organization.getId(), owner.getId(), admin.getId());
+        entityManager.flush();
+        entityManager.refresh(owner);
+        entityManager.refresh(admin);
+
+        assertThat(owner.getRole(), is(Staff.Role.ADMIN));
+        assertThat(admin.getRole(), is(Staff.Role.OWNER));
+    }
+
     /**
      * The service currently delegates straight to {@code repo.deleteById}
      * without wrapping. The wrap-into-BusinessException lives in

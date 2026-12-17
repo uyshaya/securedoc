@@ -268,8 +268,19 @@ public class AdminAuthBean implements Serializable {
         return true;
     }
 
+    /**
+     * True for ADMIN and OWNER: both may open the admin-only pages.
+     */
     public boolean isAdmin() {
-        return role == Role.ADMIN;
+        return role != null && role.hasAdminAccess();
+    }
+
+    /**
+     * True only for the organization's OWNER, who alone may open the
+     * owner-only pages (certificates).
+     */
+    public boolean isOwner() {
+        return role == Role.OWNER;
     }
 
     public Role getRole() {
@@ -284,13 +295,12 @@ public class AdminAuthBean implements Serializable {
         return fullName;
     }
 
-    // TODO (M2): externalize via i18n.get("staff.role.admin" / "staff.role.staff")
     public String getRoleLabel() {
         if (role == null) {
             return "";
         }
 
-        return role == Role.ADMIN ? "Admin" : "Staff";
+        return i18n.get(role.getMessageKey());
     }
 
     /**

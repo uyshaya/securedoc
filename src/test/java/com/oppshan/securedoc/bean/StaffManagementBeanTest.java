@@ -48,6 +48,9 @@ class StaffManagementBeanTest {
     private OrganizationBean organizationBean;
 
     @Mock
+    private AdminAuthBean adminAuthBean;
+
+    @Mock
     private I18n i18n;
 
     @Mock
@@ -77,7 +80,7 @@ class StaffManagementBeanTest {
         given(i18n.get(anyString(), any(Object[].class)))
                 .willAnswer(invocation -> invocation.getArgument(0));
 
-        bean = new StaffManagementBean(staffService, organizationBean, i18n, logger);
+        bean = new StaffManagementBean(staffService, organizationBean, adminAuthBean, i18n, logger);
 
         capturedMessages = new ArrayList<>();
         willAnswer(invocation -> {
@@ -298,6 +301,106 @@ class StaffManagementBeanTest {
 
         assertThat(bean.isLastActiveAdmin(first), is(false));
         assertThat(bean.isLastActiveAdmin(second), is(false));
+    }
+
+    @Test
+    void shouldNotFlagAdminWhenOwnerIsAlsoActive() {
+        final var owner = new StaffView().setId(UUID.randomUUID()).setFullName("Olive O")
+                .setRole(Staff.Role.OWNER).setActive(true);
+        final var admin = new StaffView().setId(UUID.randomUUID()).setFullName("Ada A")
+                .setRole(Staff.Role.ADMIN).setActive(true);
+        given(staffService.listByOrganization(activeOrgId)).willReturn(List.of(owner, admin));
+        invokePostConstruct(bean);
+
+        assertThat(bean.isLastActiveAdmin(admin), is(false));
+    }
+
+    @Test
+    void shouldFlagOwnerAsLastActiveAdminWhenAlone() {
+        final var owner = new StaffView().setId(UUID.randomUUID()).setFullName("Olive O")
+                .setRole(Staff.Role.OWNER).setActive(true);
+        final var staff = new StaffView().setId(UUID.randomUUID()).setFullName("Sam S")
+                .setRole(Staff.Role.STAFF).setActive(true);
+        given(staffService.listByOrganization(activeOrgId)).willReturn(List.of(owner, staff));
+        invokePostConstruct(bean);
+
+        assertThat(bean.isLastActiveAdmin(owner), is(true));
+    }
+
+    @Test
+    void shouldRecognizeOwnerRowOnly() {
+        assertThat(bean.isOwner(new StaffView().setRole(Staff.Role.OWNER)), is(true));
+        assertThat(bean.isOwner(new StaffView().setRole(Staff.Role.ADMIN)), is(false));
+        assertThat(bean.isOwner(new StaffView().setRole(Staff.Role.STAFF)), is(false));
+    }
+
+    @Test
+    void shouldOfferOwnershipOnlyToActiveAdminsWhenOwnerIsSignedIn() {
+        given(adminAuthBean.isOwner()).willReturn(true);
+
+        assertThat(bean.canBecomeOwner(new StaffView().setRole(Staff.Role.ADMIN).setActive(true)), is(true));
+        assertThat(bean.canBecomeOwner(new StaffView().setRole(Staff.Role.ADMIN).setActive(false)), is(false));
+        assertThat(bean.canBecomeOwner(new StaffView().setRole(Staff.Role.STAFF).setActive(true)), is(false));
+        assertThat(bean.canBecomeOwner(new StaffView().setRole(Staff.Role.OWNER).setActive(true)), is(false));
+    }
+
+    @Test
+    void shouldNotOfferOwnershipWhenSignedInUserIsNotOwner() {
+        given(adminAuthBean.isOwner()).willReturn(false);
+
+        assertThat(bean.canBecomeOwner(new StaffView().setRole(Staff.Role.ADMIN).setActive(true)), is(false));
+    }
+
+    @Test
+    void shouldTransferOwnershipRefreshSessionRoleAndReload() {
+        final var callerId = UUID.randomUUID();
+        final var admin = new StaffView().setId(UUID.randomUUID()).setFullName("Ada A")
+                .setRole(Staff.Role.ADMIN).setActive(true);
+        given(adminAuthBean.getAuthenticatedId()).willReturn(callerId);
+        given(staffService.listByOrganization(activeOrgId)).willReturn(List.of());
+
+        bean.transferOwnership(admin);
+
+        then(staffService).should().transferOwnership(activeOrgId, callerId, admin.getId());
+        then(adminAuthBean).should().refreshFromDb();
+        then(staffService).should().listByOrganization(activeOrgId);
+        assertThat(capturedMessages.getFirst().getSeverity(), is(FacesMessage.SEVERITY_INFO));
+        assertThat(capturedMessages.getFirst().getSummary(), is("staff.ownership.transferred"));
+    }
+
+    @Test
+    void shouldShowErrorAndKeepSessionRoleWhenTransferRefused() {
+        final var callerId = UUID.randomUUID();
+        final var staffMember = new StaffView().setId(UUID.randomUUID()).setFullName("Sam S")
+                .setRole(Staff.Role.STAFF).setActive(true);
+        given(adminAuthBean.getAuthenticatedId()).willReturn(callerId);
+        willThrow(BusinessException.ownershipTransferInvalidTarget())
+                .given(staffService).transferOwnership(activeOrgId, callerId, staffMember.getId());
+
+        bean.transferOwnership(staffMember);
+
+        then(adminAuthBean).should(never()).refreshFromDb();
+        then(staffService).should(never()).listByOrganization(any());
+        assertThat(capturedMessages.getFirst().getSeverity(), is(FacesMessage.SEVERITY_ERROR));
+        assertThat(capturedMessages.getFirst().getSummary(),
+                containsString("staff.ownership.transfer.invalid.target"));
+    }
+
+    @Test
+    void shouldShowErrorAndReloadWhenOwnerRoleChangeRefused() {
+        final var owner = new StaffView()
+                .setId(UUID.randomUUID())
+                .setFullName("Olive O")
+                .setRole(Staff.Role.OWNER);
+        willThrow(BusinessException.ownerProtected("Olive O"))
+                .given(staffService).changeRole(owner.getId(), Staff.Role.STAFF);
+        given(staffService.listByOrganization(activeOrgId)).willReturn(List.of());
+
+        pickRole(owner, Staff.Role.STAFF);
+        bean.confirmRoleChange();
+
+        assertThat(owner.getRole(), is(Staff.Role.OWNER));
+        assertThat(capturedMessages.getFirst().getSummary(), containsString("staff.owner.protected"));
     }
 
     /**

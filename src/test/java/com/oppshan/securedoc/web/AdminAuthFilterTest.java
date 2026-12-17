@@ -117,6 +117,8 @@ class AdminAuthFilterTest {
                 is(nullValue()));
         assertThat(AdminAuthFilter.extractSlug("/admin/staff/staff-management.xhtml"),
                 is(nullValue()));
+        assertThat(AdminAuthFilter.extractSlug("/admin/certificates/certificates.xhtml"),
+                is(nullValue()));
     }
 
     @Test
@@ -333,6 +335,63 @@ class AdminAuthFilterTest {
         verify(dispatcher).forward(request, response);
     }
 
+    @Test
+    void shouldDenyOwnerOnlyPathToAdmin() throws IOException, ServletException {
+        signInWithRole(true, false);
+        given(request.getServletPath()).willReturn("/admin/apas/certificates/certificates.xhtml");
+
+        filter.doFilter(request, response, chain);
+
+        verify(response).sendRedirect("/admin/apas/dashboard.xhtml?denied=1");
+        then(request).should(never()).getRequestDispatcher("/admin/certificates/certificates.xhtml?slug=apas");
+    }
+
+    @Test
+    void shouldDenyOwnerOnlyPathToStaff() throws IOException, ServletException {
+        signInWithRole(false, false);
+        given(request.getServletPath()).willReturn("/admin/apas/certificates/certificates.xhtml");
+
+        filter.doFilter(request, response, chain);
+
+        verify(response).sendRedirect("/admin/apas/dashboard.xhtml?denied=1");
+    }
+
+    @Test
+    void shouldAllowOwnerOnlyPathToOwner() throws IOException, ServletException {
+        signInWithRole(true, true);
+        given(request.getServletPath()).willReturn("/admin/apas/certificates/certificates.xhtml");
+        given(request.getRequestDispatcher("/admin/certificates/certificates.xhtml?slug=apas"))
+                .willReturn(dispatcher);
+
+        filter.doFilter(request, response, chain);
+
+        verify(dispatcher).forward(request, response);
+        verify(response, never()).sendRedirect("/admin/apas/dashboard.xhtml?denied=1");
+    }
+
+    @Test
+    void shouldDenyOwnerOnlyPostbackToAdmin() throws IOException, ServletException {
+        signInWithRole(true, false);
+        given(request.getServletPath()).willReturn("/admin/certificates/certificates.xhtml");
+        given(request.getParameter("slug")).willReturn(TENANT_SLUG);
+
+        filter.doFilter(request, response, chain);
+
+        verify(response).sendRedirect("/admin/apas/dashboard.xhtml?denied=1");
+        verify(chain, never()).doFilter(request, response);
+    }
+
+    @Test
+    void shouldPassOwnerOnlyPostbackThroughForOwner() throws IOException, ServletException {
+        signInWithRole(true, true);
+        given(request.getServletPath()).willReturn("/admin/certificates/certificates.xhtml");
+        given(request.getParameter("slug")).willReturn(TENANT_SLUG);
+
+        filter.doFilter(request, response, chain);
+
+        verify(chain).doFilter(request, response);
+    }
+
     // -- slug-in-query form (postback / forward target) ----------
 
     @Test
@@ -432,6 +491,18 @@ class AdminAuthFilterTest {
     }
 
     // -- helpers --------------------------------------------------
+
+    /**
+     * Signs a staff member of {@link #TENANT_SLUG} in, with admin access and
+     * ownership as given.
+     */
+    private void signInWithRole(boolean admin, boolean owner) {
+        given(adminAuthBean.isAuthenticated()).willReturn(true);
+        given(adminAuthBean.refreshFromDb()).willReturn(true);
+        given(organizationBean.getActiveCode()).willReturn(TENANT_SLUG);
+        given(adminAuthBean.isAdmin()).willReturn(admin);
+        given(adminAuthBean.isOwner()).willReturn(owner);
+    }
 
     private static OrganizationView tenantView(String code) {
         return new OrganizationView()
