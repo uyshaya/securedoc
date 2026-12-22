@@ -1053,3 +1053,45 @@ body .ui-dialog.ui-confirm-dialog .ui-dialog-content>span {
     white-space: nowrap;
     width: 140px;
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   Certificates page (/admin/certificates/certificates.xhtml), owner only
+   ═══════════════════════════════════════════════════════════════ */
+
+.certificates-card {
+    background: var(--white);
+    border: 0.5px solid var(--border);
+    border-radius: var(--r);
+    padding: 22px 24px;
+    margin-bottom: 24px;
+}
+
+.certificates-text {
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--tx-2);
+    margin: 0 0 14px;
+    max-width: 70ch;
+}
+
+/* Pending signing request: send it to SecureDoc, then install the result */
+.certificates-subject {
+    overflow-wrap: anywhere;
+}
+
+.certificates-serial {
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 11px;
+    color: var(--tx-1);
+    overflow-wrap: anywhere;
+}
+
+.certificates-status-ok {
+    color: var(--green);
+    font-weight: 600;
+}
+
+.certificates-status-bad {
+    color: var(--red);
+    font-weight: 600;
+}

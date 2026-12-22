@@ -28,7 +28,7 @@ import java.util.UUID;
  * Today the persisted bytes are the
  * {@link com.oppshan.securedoc.model.DocumentTemplate}'s
  * {@code templateData} verbatim (pass-through via
- * {@link DocumentGenerationService}); {@link Document#getOrgCertificateId()}
+ * {@link DocumentGenerationService}); {@link Document#getCertificateId()}
  * and {@link Document#getDigitalSignature()} are nullable placeholders that
  * will fill in once signing lands.
  */

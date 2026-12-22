@@ -1,0 +1,85 @@
+<ui:composition xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:h="jakarta.faces.html"
+                xmlns:f="jakarta.faces.core"
+                xmlns:p="http://primefaces.org/ui"
+                xmlns:ui="jakarta.faces.facelets"
+                template="/WEB-INF/templates/admin-layout.xhtml">
+
+    <ui:define name="pageTitle">
+        <title>#{msg['page.certificates.title']}</title>
+    </ui:define>
+
+    <ui:define name="pageHeader">
+        <h1 class="console-page-title">#{msg['page.certificates.heading']}</h1>
+    </ui:define>
+
+    <ui:define name="content">
+
+        <p:messages globalOnly="true" showSummary="true" showDetail="false" closable="true"/>
+
+        <!-- == Signing chain == -->
+        <p:card styleClass="certificates-card">
+            <f:facet name="title">#{msg['certificates.chain.title']}</f:facet>
+            <f:facet name="subtitle">
+                #{i18n.get('certificates.chain.subtitle', systemConfigBean.orgLabelLower)}
+            </f:facet>
+
+            <!-- The server can't sign with the SecureDoc root. -->
+            <h:panelGroup layout="block"
+                          rendered="#{not certificatesBean.rootConfigured}">
+                <p class="certificates-text">#{msg['certificates.root.missing']}</p>
+            </h:panelGroup>
+
+            <h:form id="setUpForm"
+                    rendered="#{certificatesBean.readyToSetUp}">
+                <p class="certificates-text">
+                    #{i18n.get('certificates.setup.intro', systemConfigBean.orgLabelLower)}
+                </p>
+                <p:commandButton value="#{msg['certificates.setup.button']}"
+                                 action="#{certificatesBean.setUpSigning}"
+                                 ajax="false"
+                                 icon="pi pi-key"
+                                 styleClass="btn-template-primary"/>
+            </h:form>
+
+            <!-- Set up: the chain from the SecureDoc root down. -->
+            <p:dataTable id="chainTable"
+                         value="#{certificatesBean.chain}"
+                         var="certificate"
+                         rendered="#{certificatesBean.setUp}">
+                <p:column headerText="#{msg['certificates.column.tier']}">
+                    <h:outputText value="#{certificatesBean.typeLabel(certificate)}"/>
+                </p:column>
+                <p:column headerText="#{msg['certificates.column.subject']}">
+                    <h:outputText value="#{certificate.subject()}" styleClass="certificates-subject"/>
+                </p:column>
+                <p:column headerText="#{msg['certificates.column.serial']}">
+                    <code class="certificates-serial">#{certificate.serialNumber()}</code>
+                </p:column>
+                <p:column headerText="#{msg['certificates.column.valid.from']}">
+                    <time datetime="#{certificate.notBefore()}" class="local-time" data-format="date">
+                        <h:outputText value="#{certificate.notBefore()}"/>
+                    </time>
+                </p:column>
+                <p:column headerText="#{msg['certificates.column.valid.until']}">
+                    <time datetime="#{certificate.notAfter()}" class="local-time" data-format="date">
+                        <h:outputText value="#{certificate.notAfter()}"/>
+                    </time>
+                </p:column>
+                <p:column headerText="#{msg['certificates.column.status']}">
+                    <h:outputText value="#{certificatesBean.statusLabel(certificate)}"
+                                  styleClass="#{certificatesBean.isValid(certificate) ? 'certificates-status-ok' : 'certificates-status-bad'}"/>
+                </p:column>
+            </p:dataTable>
+        </p:card>
+
+        <!-- == Revoke a document (filled in when documents are signed) == -->
+        <p:card styleClass="certificates-card">
+            <f:facet name="title">#{msg['certificates.revoke.title']}</f:facet>
+            <f:facet name="subtitle">#{msg['certificates.revoke.subtitle']}</f:facet>
+            <p class="certificates-text">#{msg['certificates.revoke.unavailable']}</p>
+        </p:card>
+
+    </ui:define>
+
+</ui:composition>

@@ -26,9 +26,9 @@ import java.util.UUID;
  * once the marker-rendering and PKI signing tickets land they will be the
  * rendered + signed output instead.
  *
- * <p>{@link #orgCertificateId} and {@link #digitalSignature} are temporarily
+ * <p>{@link #certificateId} and {@link #digitalSignature} are temporarily
  * nullable placeholders for the PKI signing flow; migration V4 relaxes the
- * {@code org_certificate_id} column so the row can persist before signing
+ * certificate column so the row can persist before signing
  * exists. {@link #verificationToken} is minted now (opaque random UUID)
  * so the verifier-portal ticket can wire QR lookups without a second schema
  * change.
@@ -43,6 +43,10 @@ import java.util.UUID;
                 @UniqueConstraint(
                         name = "uc_document_verification_token",
                         columnNames = {"verification_token"}
+                ),
+                @UniqueConstraint(
+                        name = "uc_document_certificate",
+                        columnNames = {"certificate_id"}
                 )
         },
         indexes = {
@@ -53,10 +57,6 @@ import java.util.UUID;
                 @Index(
                         name = "idx_document_issued_by",
                         columnList = "issued_by"
-                ),
-                @Index(
-                        name = "idx_document_org_certificate_id",
-                        columnList = "org_certificate_id"
                 )
         }
 )
@@ -90,13 +90,14 @@ public class Document implements Serializable {
     @NotNull
     private Request request;
 
-    // Raw UUID column (no @ManyToOne) until OrgCertificate is modelled by the
-    // PKI signing module. Nullable per migration V4 -- see class javadoc.
-    @Column(name = "org_certificate_id",
+    // Opaque id of this document's leaf certificate, owned by the pki module.
+    // Deliberately a raw UUID with no relationship or FK (dropped in V10):
+    // the pki module may move to its own service. Null for unsigned documents.
+    @Column(name = "certificate_id",
             columnDefinition = "CHAR(36)")
     @JdbcTypeCode(SqlTypes.CHAR)
     @Nullable
-    private UUID orgCertificateId;
+    private UUID certificateId;
 
     @ManyToOne(
             fetch = FetchType.LAZY,
@@ -157,6 +158,11 @@ public class Document implements Serializable {
     @NotNull
     private Instant issuedAt;
 
+    // When digitalSignature was made; null for unsigned documents.
+    @Column(name = "signed_at")
+    @Nullable
+    private Instant signedAt;
+
     public Document() {
     }
 
@@ -179,12 +185,12 @@ public class Document implements Serializable {
     }
 
     @Nullable
-    public UUID getOrgCertificateId() {
-        return orgCertificateId;
+    public UUID getCertificateId() {
+        return certificateId;
     }
 
-    public Document setOrgCertificateId(@Nullable UUID orgCertificateId) {
-        this.orgCertificateId = orgCertificateId;
+    public Document setCertificateId(@Nullable UUID certificateId) {
+        this.certificateId = certificateId;
         return this;
     }
 
@@ -262,6 +268,16 @@ public class Document implements Serializable {
         return this;
     }
 
+    @Nullable
+    public Instant getSignedAt() {
+        return signedAt;
+    }
+
+    public Document setSignedAt(@Nullable Instant signedAt) {
+        this.signedAt = signedAt;
+        return this;
+    }
+
     public DocumentDownloadView toDownloadView() {
         return new DocumentDownloadView()
                 .setFileName(fileName)
@@ -283,14 +299,15 @@ public class Document implements Serializable {
         // discriminator anyway.
         return Objects.equals(id, that.id) &&
                 Objects.equals(request, that.request) &&
-                Objects.equals(orgCertificateId, that.orgCertificateId) &&
+                Objects.equals(certificateId, that.certificateId) &&
                 Objects.equals(issuedBy, that.issuedBy) &&
                 Objects.equals(fileName, that.fileName) &&
                 Objects.equals(fileSize, that.fileSize) &&
                 Objects.equals(fileHash, that.fileHash) &&
                 Objects.equals(digitalSignature, that.digitalSignature) &&
                 Objects.equals(verificationToken, that.verificationToken) &&
-                Objects.equals(issuedAt, that.issuedAt);
+                Objects.equals(issuedAt, that.issuedAt) &&
+                Objects.equals(signedAt, that.signedAt);
     }
 
     @Override
@@ -298,14 +315,15 @@ public class Document implements Serializable {
         return Objects.hash(
                 id,
                 request,
-                orgCertificateId,
+                certificateId,
                 issuedBy,
                 fileName,
                 fileSize,
                 fileHash,
                 digitalSignature,
                 verificationToken,
-                issuedAt
+                issuedAt,
+                signedAt
         );
     }
 
@@ -317,6 +335,7 @@ public class Document implements Serializable {
                 .add("fileHash", fileHash)
                 .add("verificationToken", verificationToken)
                 .add("issuedAt", issuedAt)
+                .add("signedAt", signedAt)
                 .toString();
     }
 }

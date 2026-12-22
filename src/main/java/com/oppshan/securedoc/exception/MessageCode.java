@@ -39,6 +39,10 @@ public enum MessageCode {
     STAFF_OWNERSHIP_TRANSFER_NOT_OWNER("staff.ownership.transfer.not.owner"),
     STAFF_OWNERSHIP_TRANSFER_INVALID_TARGET("staff.ownership.transfer.invalid.target"),
 
+    // -- Document signing setup ----------------------------------
+    SIGNING_ROOT_NOT_CONFIGURED("signing.root.not.configured"),
+    SIGNING_ALREADY_SET_UP("signing.already.set.up"),
+
     // -- Template management -------------------------------------
     TEMPLATE_UNKNOWN_ORGANIZATION("template.unknown.organization"),
     TEMPLATE_UPLOAD_NO_ACTIVE_ORGANIZATION("template.upload.no.active.organization"),
