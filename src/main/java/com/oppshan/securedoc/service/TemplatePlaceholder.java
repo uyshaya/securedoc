@@ -15,6 +15,12 @@ package com.oppshan.securedoc.service;
  * the per-organization resident masterlist, matched by name + date of
  * birth; with no match the marker is left unchanged, a deliberate signal
  * that the data is missing.
+ *
+ * <p>{@link #VERIFICATION_QR} is a position, not a value: it marks where
+ * {@link VerificationStamp} draws the verification QR code and its text,
+ * so it has no entry in {@code buildValueMap}. {@link DocxMarkerSubstitutor}
+ * prints it in white, so it stays findable in the rendered PDF without
+ * showing.
  */
 public enum TemplatePlaceholder {
     RESIDENT_NAME("residentName"),
@@ -23,7 +29,8 @@ public enum TemplatePlaceholder {
     DATE_ISSUED("dateIssued"),
     REFERENCE_NUMBER("referenceNumber"),
     DOCUMENT_NAME("documentName"),
-    ORGANIZATION_NAME("organizationName");
+    ORGANIZATION_NAME("organizationName"),
+    VERIFICATION_QR("verificationQr");
 
     private final String token;
 
@@ -33,6 +40,13 @@ public enum TemplatePlaceholder {
 
     public String token() {
         return token;
+    }
+
+    /**
+     * The marker as an author types it: {@code {{token}}}.
+     */
+    public String marker() {
+        return "{{" + token + "}}";
     }
 
     /**
@@ -60,7 +74,7 @@ public enum TemplatePlaceholder {
             if (!builder.isEmpty()) {
                 builder.append(", ");
             }
-            builder.append("{{").append(placeholder.token).append("}}");
+            builder.append(placeholder.marker());
         }
         return builder.toString();
     }

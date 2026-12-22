@@ -124,6 +124,100 @@ class DocxMarkerSubstitutorTest {
     }
 
     @Test
+    void rewritesVerificationQrMarkerInItsOwnWhiteRun() {
+        final var xml = paragraph("<w:r><w:t>Seal: {{verificationQr}} end</w:t></w:r>");
+
+        final var result = substitutor.substituteXml(xml, Map.of());
+
+        assertEquals("Seal: {{verificationQr}} end", visibleText(result));
+        final var markerRun = runContaining(result, "{{verificationQr}}");
+        assertTrue(markerRun.contains("<w:color w:val=\"FFFFFF\"/>"), markerRun);
+        assertFalse(markerRun.contains("<w:b/>"), markerRun);
+        assertFalse(runContaining(result, "Seal:").contains("FFFFFF"), result);
+        assertFalse(runContaining(result, "end").contains("FFFFFF"), result);
+    }
+
+    @Test
+    void normalisesSpacedVerificationQrMarker() {
+        final var xml = paragraph("<w:r><w:t>{{ verificationQr }}</w:t></w:r>");
+
+        final var result = substitutor.substituteXml(xml, Map.of());
+
+        assertEquals("{{verificationQr}}", visibleText(result));
+    }
+
+    @Test
+    void rewritesVerificationQrMarkerSplitAcrossRuns() {
+        final var xml = paragraph(
+                "<w:r><w:t>{{verifi</w:t></w:r>"
+                        + "<w:r><w:t>cationQr}}</w:t></w:r>");
+
+        final var result = substitutor.substituteXml(xml, Map.of());
+
+        assertEquals("{{verificationQr}}", visibleText(result));
+        assertTrue(runContaining(result, "{{verificationQr}}").contains("FFFFFF"), result);
+    }
+
+    @Test
+    void verificationQrMarkerKeepsItsUnderscores() {
+        final var xml = paragraph("<w:r><w:t>__{{verificationQr}}__</w:t></w:r>");
+
+        final var result = substitutor.substituteXml(xml, Map.of());
+
+        assertEquals("__{{verificationQr}}__", visibleText(result));
+    }
+
+    @Test
+    void verificationQrMarkerIgnoresAValueForIt() {
+        final var xml = paragraph("<w:r><w:t>{{verificationQr}}</w:t></w:r>");
+
+        final var result = substitutor.substituteXml(xml, Map.of("verificationQr", "filled"));
+
+        assertEquals("{{verificationQr}}", visibleText(result));
+    }
+
+    @Test
+    void whiteMarkerRunKeepsOnlyFontAndSizeThenWhiteInSchemaOrder() {
+        // Mirrors the sample barangay template: a character style, a colour,
+        // and Word 2010 text effects whose textFill would override w:color.
+        final var xml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+                + "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\""
+                + " xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\">"
+                + "<w:body><w:p><w:r><w:rPr><w:rStyle w:val=\"Strong\"/><w:rFonts w:ascii=\"Arial\"/><w:b/>"
+                + "<w:shadow/><w:color w:val=\"FF0000\"/><w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/>"
+                + "<w:highlight w:val=\"yellow\"/><w:shd w:fill=\"CCCCCC\"/>"
+                + "<w14:shadow w14:blurRad=\"38100\"/><w14:textFill><w14:solidFill/></w14:textFill></w:rPr>"
+                + "<w:t>{{verificationQr}}</w:t></w:r></w:p></w:body></w:document>";
+
+        final var result = substitutor.substituteXml(xml, Map.of());
+
+        final var markerRun = runContaining(result, "{{verificationQr}}");
+        assertTrue(markerRun.contains("<w:rPr><w:rFonts w:ascii=\"Arial\"/><w:color w:val=\"FFFFFF\"/>"
+                + "<w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/></w:rPr>"), markerRun);
+    }
+
+    @Test
+    void whiteMarkerRunGetsPropertiesWhenTheRunHasNone() {
+        final var xml = paragraph("<w:r><w:t>{{verificationQr}}</w:t></w:r>");
+
+        final var result = substitutor.substituteXml(xml, Map.of());
+
+        assertTrue(runContaining(result, "{{verificationQr}}")
+                .contains("<w:rPr><w:color w:val=\"FFFFFF\"/></w:rPr>"), result);
+    }
+
+    @Test
+    void fillsValuesAndWhitensTheMarkerInOneParagraph() {
+        final var xml = paragraph("<w:r><w:t>__{{residentName}}__ {{verificationQr}}</w:t></w:r>");
+
+        final var result = substitutor.substituteXml(xml, Map.of("residentName", "Juan"));
+
+        assertEquals("Juan {{verificationQr}}", visibleText(result));
+        assertTrue(runContaining(result, "Juan").contains("<w:b/>"), result);
+        assertTrue(runContaining(result, "{{verificationQr}}").contains("FFFFFF"), result);
+    }
+
+    @Test
     void detectTokenNamesReturnsDistinctTokensInOrder() {
         final var docx = buildDocx(paragraph(
                 "<w:r><w:t>{{residentName}}, ref {{referenceNumber}}, again {{residentName}}</w:t></w:r>"));

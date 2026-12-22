@@ -43,6 +43,12 @@ import org.w3c.dom.NodeList;
  * filled marker are removed along with it, so the issued document has no blank
  * lines left around the value. A marker with no value keeps its underscores.
  *
+ * <p>{@link TemplatePlaceholder#VERIFICATION_QR} marks a position, not a
+ * value: it is rewritten as {@code {{verificationQr}}} in its own white run,
+ * so {@link VerificationStamp} can find it in the rendered PDF while it
+ * never shows on paper, even where a footer repeats it on later pages. Its
+ * underscores, if any, stay.
+ *
  * <p>Because the substitution happens in the flow-based Word document -- before
  * {@link LibreOfficeConverter} renders it to PDF -- the surrounding text
  * reflows around the value automatically.
@@ -66,6 +72,40 @@ public class DocxMarkerSubstitutor {
 
     private static final String FOOTER_PART_PREFIX = "word/footer";
 
+    private static final String POSITION_TOKEN = TemplatePlaceholder.VERIFICATION_QR.token();
+
+    private static final String WHITE = "FFFFFF";
+
+    /**
+     * The {@code <w:rPr>} children a position marker's run keeps: its font
+     * and size, which take up the same room as the author typed. Everything
+     * else goes, since a character style, a Word 2010 text fill
+     * ({@code w14:textFill}, which overrides {@code w:color}), a shadow or a
+     * highlight would make the white text show.
+     */
+    private static final Set<String> POSITION_MARKER_PROPERTIES = Set.of("w:rFonts", "w:sz", "w:szCs");
+
+    /**
+     * Of {@link #POSITION_MARKER_PROPERTIES}, the ones the OOXML schema puts
+     * before {@code <w:color>}.
+     */
+    private static final Set<String> PROPERTIES_BEFORE_COLOR = Set.of("w:rFonts");
+
+    /**
+     * The {@code <w:rPr>} children the OOXML schema puts before
+     * {@code <w:b>}.
+     */
+    private static final Set<String> PROPERTIES_BEFORE_BOLD = Set.of("w:rStyle", "w:rFonts");
+
+    /**
+     * How a replacement run looks: a filled value in bold, a position
+     * marker in white.
+     */
+    private enum RunStyle {
+        BOLD,
+        WHITE
+    }
+
     /**
      * Returns the distinct token names present across the document, header, and
      * footer parts, in first-seen order. Used by upload validation to reject a
@@ -86,9 +126,9 @@ public class DocxMarkerSubstitutor {
     }
 
     /**
-     * Fills every valued {@code {{token}}} in the docx and returns the new docx
-     * bytes. Unresolved tokens are left untouched so authoring mistakes stay
-     * visible.
+     * Fills every valued {@code {{token}}} in the docx, whitens the
+     * position markers, and returns the new docx bytes. Unresolved tokens
+     * are left untouched so authoring mistakes stay visible.
      *
      * @throws IllegalArgumentException if the bytes are not a readable docx
      */
@@ -132,32 +172,51 @@ public class DocxMarkerSubstitutor {
             stitched.append(runText);
         }
 
-        // Collect valued matches first, then apply them right-to-left so
-        // earlier offsets stay valid as run text is rewritten.
-        final List<Match> matches = new ArrayList<>();
-        final var matcher = TOKEN_PATTERN.matcher(stitched);
-        while (matcher.find()) {
-            final var value = values.get(matcher.group(1));
-            if (value != null) {
-                matches.add(new Match(matcher.start(), matcher.end(), value));
-            }
-        }
+        // Collect matches first, then apply them right-to-left so earlier
+        // offsets stay valid as run text is rewritten.
+        final var matches = findMatches(stitched, values);
         if (matches.isEmpty()) {
             return false;
         }
 
         for (int index = matches.size() - 1; index >= 0; index--) {
             final var match = matches.get(index);
+            if (match.style() == RunStyle.WHITE) {
+                applyReplacement(textNodes, runRanges, match.start(), match.end(), match.value(), match.style());
+                continue;
+            }
             final int lowerBound = index > 0 ? matches.get(index - 1).end() : 0;
             final int upperBound = index < matches.size() - 1 ? matches.get(index + 1).start() : stitched.length();
             final int start = blankLineStart(stitched, match.start(), lowerBound);
             final int end = blankLineEnd(stitched, match.end(), upperBound);
-            applyReplacement(textNodes, runRanges, start, end, match.value());
+            applyReplacement(textNodes, runRanges, start, end, match.value(), match.style());
         }
         return true;
     }
 
-    private record Match(int start, int end, String value) {
+    /**
+     * The paragraph's valued markers, to be written in bold, and its
+     * position markers, to be rewritten in white, in document order.
+     */
+    private static List<Match> findMatches(CharSequence stitched, Map<String, String> values) {
+        final List<Match> matches = new ArrayList<>();
+        final var matcher = TOKEN_PATTERN.matcher(stitched);
+        while (matcher.find()) {
+            final var tokenName = matcher.group(1);
+            if (POSITION_TOKEN.equals(tokenName)) {
+                matches.add(new Match(matcher.start(), matcher.end(),
+                        TemplatePlaceholder.VERIFICATION_QR.marker(), RunStyle.WHITE));
+                continue;
+            }
+            final var value = values.get(tokenName);
+            if (value != null) {
+                matches.add(new Match(matcher.start(), matcher.end(), value, RunStyle.BOLD));
+            }
+        }
+        return matches;
+    }
+
+    private record Match(int start, int end, String value, RunStyle style) {
     }
 
     /**
@@ -188,10 +247,11 @@ public class DocxMarkerSubstitutor {
     /**
      * Replaces the stitched range {@code [start, end)} with {@code value}: the
      * first spanned run keeps its text before the range, the value goes into a
-     * new bold run right after it, the interior runs are cleared, and the last
-     * spanned run keeps its text after the range.
+     * new run of the given style right after it, the interior runs are
+     * cleared, and the last spanned run keeps its text after the range.
      */
-    private void applyReplacement(List<Node> textNodes, List<int[]> runRanges, int start, int end, String value) {
+    private void applyReplacement(List<Node> textNodes, List<int[]> runRanges, int start, int end, String value,
+                                  RunStyle style) {
         for (int runIndex = 0; runIndex < textNodes.size(); runIndex++) {
             final int runStart = runRanges.get(runIndex)[0];
             final int runEnd = runRanges.get(runIndex)[1];
@@ -208,7 +268,7 @@ public class DocxMarkerSubstitutor {
                 // The value is written once, after the first run the range touches.
                 final var trailing = end <= runEnd ? suffix : "";
                 setRunText(textElement, prefix);
-                insertValueRun(textElement, value, trailing);
+                insertValueRun(textElement, value, trailing, style);
             } else {
                 setRunText(textElement, suffix);
             }
@@ -216,12 +276,13 @@ public class DocxMarkerSubstitutor {
     }
 
     /**
-     * Inserts a bold copy of {@code textElement}'s run carrying {@code value}
-     * right after that run, followed by a plain copy carrying {@code trailing}
-     * when the marker ended inside the same run. Each copy inherits the run's
-     * formatting (font, size, underline) so the value matches the template.
+     * Inserts a copy of {@code textElement}'s run carrying {@code value} in
+     * the given style right after that run, followed by a plain copy carrying
+     * {@code trailing} when the marker ended inside the same run. Each copy
+     * inherits the run's formatting (font, size, underline) so the value
+     * matches the template.
      */
-    private static void insertValueRun(Element textElement, String value, String trailing) {
+    private static void insertValueRun(Element textElement, String value, String trailing, RunStyle style) {
         final var parent = textElement.getParentNode();
         if (!(parent instanceof Element run) || !"w:r".equals(run.getNodeName())) {
             setRunText(textElement, textElement.getTextContent() + value + trailing);
@@ -230,7 +291,11 @@ public class DocxMarkerSubstitutor {
         final var container = run.getParentNode();
         final var nextSibling = run.getNextSibling();
         final var valueRun = copyRunWithText(run, value);
-        makeBold(valueRun);
+        if (style == RunStyle.WHITE) {
+            makeWhite(valueRun);
+        } else {
+            makeBold(valueRun);
+        }
         container.insertBefore(valueRun, nextSibling);
         if (!trailing.isEmpty()) {
             container.insertBefore(copyRunWithText(run, trailing), nextSibling);
@@ -261,24 +326,68 @@ public class DocxMarkerSubstitutor {
      */
     private static void makeBold(Element run) {
         final var document = run.getOwnerDocument();
-        var properties = childElement(run, "w:rPr");
-        if (properties == null) {
-            properties = document.createElement("w:rPr");
-            run.insertBefore(properties, run.getFirstChild());
-        }
-        for (final var name : List.of("w:b", "w:bCs")) {
-            final var existing = childElement(properties, name);
-            if (existing != null) {
-                properties.removeChild(existing);
-            }
-        }
-        Node insertionPoint = properties.getFirstChild();
-        while (insertionPoint != null
-                && ("w:rStyle".equals(insertionPoint.getNodeName()) || "w:rFonts".equals(insertionPoint.getNodeName()))) {
-            insertionPoint = insertionPoint.getNextSibling();
-        }
+        final var properties = runProperties(run);
+        removeChildren(properties, List.of("w:b", "w:bCs"));
+        final var insertionPoint = firstChildNotIn(properties, PROPERTIES_BEFORE_BOLD);
         properties.insertBefore(document.createElement("w:b"), insertionPoint);
         properties.insertBefore(document.createElement("w:bCs"), insertionPoint);
+    }
+
+    /**
+     * Strips the run down to its font and size and colours its text white,
+     * so it doesn't show on a white page.
+     */
+    private static void makeWhite(Element run) {
+        final var properties = runProperties(run);
+        keepOnlyChildren(properties, POSITION_MARKER_PROPERTIES);
+        final var color = run.getOwnerDocument().createElement("w:color");
+        color.setAttribute("w:val", WHITE);
+        properties.insertBefore(color, firstChildNotIn(properties, PROPERTIES_BEFORE_COLOR));
+    }
+
+    /**
+     * The run's {@code <w:rPr>}, created as its first child if missing.
+     */
+    private static Element runProperties(Element run) {
+        final var existing = childElement(run, "w:rPr");
+        if (existing != null) {
+            return existing;
+        }
+        final var properties = run.getOwnerDocument().createElement("w:rPr");
+        run.insertBefore(properties, run.getFirstChild());
+        return properties;
+    }
+
+    private static void keepOnlyChildren(Element parent, Set<String> keptNames) {
+        Node child = parent.getFirstChild();
+        while (child != null) {
+            final var next = child.getNextSibling();
+            if (!keptNames.contains(child.getNodeName())) {
+                parent.removeChild(child);
+            }
+            child = next;
+        }
+    }
+
+    private static void removeChildren(Element parent, List<String> names) {
+        for (final var name : names) {
+            final var existing = childElement(parent, name);
+            if (existing != null) {
+                parent.removeChild(existing);
+            }
+        }
+    }
+
+    /**
+     * The first child whose name isn't in {@code precedingNames}, where a
+     * new property goes to keep the schema's order; {@code null} appends.
+     */
+    private static Node firstChildNotIn(Element properties, Set<String> precedingNames) {
+        Node insertionPoint = properties.getFirstChild();
+        while (insertionPoint != null && precedingNames.contains(insertionPoint.getNodeName())) {
+            insertionPoint = insertionPoint.getNextSibling();
+        }
+        return insertionPoint;
     }
 
     private static Element childElement(Element parent, String name) {
