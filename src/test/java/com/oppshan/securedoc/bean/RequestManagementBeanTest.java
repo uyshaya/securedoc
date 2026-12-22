@@ -3,6 +3,9 @@ package com.oppshan.securedoc.bean;
 import com.oppshan.securedoc.common.I18n;
 import com.oppshan.securedoc.dto.RequestAdminView;
 import com.oppshan.securedoc.dto.RequestDetailView;
+import com.oppshan.securedoc.exception.BusinessException;
+import com.oppshan.securedoc.exception.MessageCode;
+import com.oppshan.securedoc.service.DocumentService;
 import com.oppshan.securedoc.service.RequestService;
 import com.oppshan.securedoc.service.ResidentDirectoryService;
 import jakarta.faces.application.FacesMessage;
@@ -46,6 +49,9 @@ class RequestManagementBeanTest {
     private ResidentDirectoryService residentDirectoryService;
 
     @Mock
+    private DocumentService documentService;
+
+    @Mock
     private OrganizationBean organizationBean;
 
     @Mock
@@ -85,6 +91,7 @@ class RequestManagementBeanTest {
         bean = new RequestManagementBean();
         bean.service = requestService;
         bean.residentDirectoryService = residentDirectoryService;
+        bean.documentService = documentService;
         bean.organizationBean = organizationBean;
         bean.adminAuthBean = adminAuthBean;
         bean.i18n = i18n;
@@ -135,5 +142,54 @@ class RequestManagementBeanTest {
         then(requestService).should().rejectRequest(requestId, activeOrgId, staffId, "Blurry ID");
         then(facesContext).should(never()).validationFailed();
         assertThat(bean.getSelectedRequest(), is(nullValue()));
+    }
+
+    @Test
+    void approve_issuesRefreshesTheListAndClosesTheSidebar() {
+        given(documentService.issueForRequest(requestId, activeOrgId, staffId)).willReturn(true);
+
+        bean.approve();
+
+        then(documentService).should().issueForRequest(requestId, activeOrgId, staffId);
+        then(requestService).should().listForOrganization(activeOrgId);
+        then(facesContext).should(never()).validationFailed();
+        assertThat(bean.getSelectedRequest(), is(nullValue()));
+    }
+
+    @Test
+    void approve_whenNothingWasIssued_closesTheSidebarWithoutRefreshing() {
+        given(documentService.issueForRequest(requestId, activeOrgId, staffId)).willReturn(false);
+
+        bean.approve();
+
+        then(requestService).should(never()).listForOrganization(activeOrgId);
+        then(facesContext).should(never()).validationFailed();
+        assertThat(bean.getSelectedRequest(), is(nullValue()));
+    }
+
+    @Test
+    void approve_whenRefused_showsWhyUnderApproveAndKeepsTheSidebarOpen() {
+        given(documentService.issueForRequest(requestId, activeOrgId, staffId))
+                .willThrow(BusinessException.signingRefused(MessageCode.SIGNING_NOT_SET_UP, null));
+        given(i18n.get(eq("signing.not.set.up"), any(Object[].class))).willReturn("Signing isn't set up");
+
+        bean.approve();
+
+        final var message = ArgumentCaptor.forClass(FacesMessage.class);
+        then(facesContext).should().addMessage(eq(RequestManagementBean.APPROVE_CLIENT_ID), message.capture());
+        assertThat(message.getValue().getSeverity(), is(FacesMessage.SEVERITY_ERROR));
+        assertThat(message.getValue().getSummary(), is("Signing isn't set up"));
+        then(facesContext).should().validationFailed();
+        then(requestService).should(never()).listForOrganization(activeOrgId);
+        assertThat(bean.getSelectedRequest(), is(notNullValue()));
+    }
+
+    @Test
+    void approve_withNoSelectedRequest_doesNothing() {
+        bean.closeDetail();
+
+        bean.approve();
+
+        then(documentService).should(never()).issueForRequest(any(), any(), any());
     }
 }

@@ -271,6 +271,11 @@
                   </h:panelGroup>
 
                     <ui:fragment rendered="#{requestManagementBean.selectedRequest.actionable}">
+                        <!-- Why Approve was refused (template, signing); shown only when there is one. -->
+                        <h:panelGroup layout="block" styleClass="request-detail-approve-error"
+                                      rendered="#{not empty facesContext.getMessageList('detailForm:approve')}">
+                            <p:message for="approve" display="text"/>
+                        </h:panelGroup>
                         <footer class="request-detail-actions">
                             <p:commandButton value="#{msg['admin.requests.detail.btn.reject']}"
                                              action="#{requestManagementBean.reject()}"
@@ -279,11 +284,12 @@
                                              oncomplete="if (args &amp;&amp; !args.validationFailed) PF('detailSidebarW').hide();"
                                              icon="pi pi-times"
                                              styleClass="ui-button-flat request-detail-btn-reject"/>
-                            <p:commandButton value="#{msg['admin.requests.detail.btn.approve']}"
+                            <p:commandButton id="approve"
+                                             value="#{msg['admin.requests.detail.btn.approve']}"
                                              action="#{requestManagementBean.approve()}"
                                              process="@this"
-                                             update=":requestsForm:requestsTable :detailForm"
-                                             oncomplete="PF('detailSidebarW').hide()"
+                                             update=":requestsForm:requestsTable :detailForm:detailContent"
+                                             oncomplete="if (args &amp;&amp; !args.validationFailed) PF('detailSidebarW').hide();"
                                              icon="pi pi-check"
                                              styleClass="request-detail-btn-approve"/>
                         </footer>

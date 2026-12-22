@@ -4,8 +4,8 @@ import java.io.Serial;
 
 /**
  * Expected failure of a pki operation, identified by {@link Code}. Callers
- * map the code to their own messages. Unexpected failures (a broken key
- * file, a crypto provider error) surface as {@link IllegalStateException}.
+ * map the code to their own messages. Unexpected failures (a crypto
+ * provider error) surface as {@link IllegalStateException}.
  */
 public class PkiException extends RuntimeException {
 
@@ -15,8 +15,9 @@ public class PkiException extends RuntimeException {
     public enum Code {
 
         /**
-         * This server can't sign with the SecureDoc root: its key password
-         * isn't configured.
+         * This server can't open CA keys: no PKI master key is configured,
+         * so it can neither sign with the SecureDoc root nor with an
+         * intermediate.
          */
         ROOT_NOT_CONFIGURED,
 

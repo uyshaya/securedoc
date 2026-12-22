@@ -127,7 +127,7 @@ public class BusinessException extends RuntimeException {
         return new BusinessException(MessageCode.STAFF_OWNERSHIP_TRANSFER_INVALID_TARGET);
     }
 
-    // -- Document signing setup ----------------------------------
+    // -- Document signing ----------------------------------------
 
     /**
      * A refusal from the pki module, mapped to one of the
@@ -135,6 +135,20 @@ public class BusinessException extends RuntimeException {
      */
     public static BusinessException signingRefused(MessageCode messageCode, Throwable cause) {
         return new BusinessException(messageCode, cause);
+    }
+
+    // -- Document issuance ---------------------------------------
+
+    /**
+     * The document couldn't be rendered from its template, so nothing was
+     * issued.
+     */
+    public static BusinessException documentRenderFailed(Object referenceNumber) {
+        return new BusinessException(MessageCode.DOCUMENT_RENDER_FAILED, referenceNumber);
+    }
+
+    public static BusinessException documentRenderFailed(Throwable cause, Object referenceNumber) {
+        return new BusinessException(MessageCode.DOCUMENT_RENDER_FAILED, cause, referenceNumber);
     }
 
     // -- Template management -------------------------------------
