@@ -17,7 +17,7 @@ import java.util.Optional;
  *
  * <p>Verification never trusts the stored {@code file_hash} on its own -- it
  * re-hashes {@code document_data} and compares. Signature verification
- * against {@code org_certificates.public_key} joins this check once
+ * against {@code certificate.public_key} joins this check once
  * documents are signed at issuance.
  */
 @ApplicationScoped

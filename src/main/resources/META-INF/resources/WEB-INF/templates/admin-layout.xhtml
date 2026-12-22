@@ -105,6 +105,15 @@
                         </span>
                         #{msg['nav.staff']}
                     </h:outputLink>
+                    <h:outputLink
+                            value="#{request.contextPath}/admin/#{authBean.orgCode}/certificates/certificates.xhtml"
+                            styleClass="console-nav-item"
+                            rendered="#{authBean.owner}">
+                        <span class="console-nav-icon">
+                            <i class="pi pi-shield"></i>
+                        </span>
+                        #{msg['nav.certificates']}
+                    </h:outputLink>
                 </ui:insert>
             </nav>
 

@@ -127,6 +127,16 @@ public class BusinessException extends RuntimeException {
         return new BusinessException(MessageCode.STAFF_OWNERSHIP_TRANSFER_INVALID_TARGET);
     }
 
+    // -- Document signing setup ----------------------------------
+
+    /**
+     * A refusal from the pki module, mapped to one of the
+     * {@code SIGNING_*} codes.
+     */
+    public static BusinessException signingRefused(MessageCode messageCode, Throwable cause) {
+        return new BusinessException(messageCode, cause);
+    }
+
     // -- Template management -------------------------------------
 
     public static BusinessException templateUploadNoActiveOrganization() {
