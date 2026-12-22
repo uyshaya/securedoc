@@ -16,12 +16,22 @@ final class DocumentHash {
     private DocumentHash() {
     }
 
-    static String sha256Hex(byte[] bytes) {
+    /**
+     * The raw 32-byte digest, as the document's signature takes it.
+     */
+    static byte[] sha256(byte[] bytes) {
         try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+            return MessageDigest.getInstance("SHA-256").digest(bytes);
         } catch (NoSuchAlgorithmException unavailable) {
             // SHA-256 is required by the JCE spec -- if it's missing the JVM is broken.
             throw new IllegalStateException("SHA-256 unavailable", unavailable);
         }
+    }
+
+    /**
+     * The digest as lowercase hex, as stored in {@code file_hash}.
+     */
+    static String sha256Hex(byte[] bytes) {
+        return HexFormat.of().formatHex(sha256(bytes));
     }
 }

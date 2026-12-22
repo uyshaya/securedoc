@@ -993,6 +993,17 @@ body .ui-dialog.ui-confirm-dialog .ui-dialog-content>span {
     resize: vertical;
 }
 
+.request-detail-approve-error {
+    flex: 0 0 auto;
+    padding: 12px 28px 0;
+    background: var(--white);
+    border-top: 1px solid var(--border);
+}
+
+.request-detail-approve-error + .request-detail-actions {
+    border-top: none;
+}
+
 .request-detail-actions {
     flex: 0 0 auto;
     padding: 16px 28px;

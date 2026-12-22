@@ -21,17 +21,15 @@ import java.util.UUID;
  * A persisted, issued PDF document tied 1:1 to a {@link Request}. Created
  * when staff approves a request on {@code /admin/requests.xhtml}; the
  * {@link #documentData} bytes are exactly what the resident downloads from
- * {@code /admin/requests/document}. Today those bytes are the uploaded
- * {@link DocumentTemplate}'s {@code templateData} verbatim (pass-through);
- * once the marker-rendering and PKI signing tickets land they will be the
- * rendered + signed output instead.
+ * {@code /admin/requests/document}: the {@link DocumentTemplate} rendered
+ * to PDF and stamped with its verification QR code.
  *
- * <p>{@link #certificateId} and {@link #digitalSignature} are temporarily
- * nullable placeholders for the PKI signing flow; migration V4 relaxes the
- * certificate column so the row can persist before signing
- * exists. {@link #verificationToken} is minted now (opaque random UUID)
- * so the verifier-portal ticket can wire QR lookups without a second schema
- * change.
+ * <p>{@link #fileHash} is SHA-256 over those bytes, and
+ * {@link #digitalSignature} an ECDSA P-256 signature over that hash made by
+ * the document's own leaf certificate, {@link #certificateId}, at
+ * {@link #signedAt}. The QR code carries {@link #verificationToken}. The
+ * signature columns are nullable because documents issued before signing
+ * existed have none; they verify as unsigned.
  */
 @Entity
 @Table(name = "document",

@@ -4,6 +4,7 @@ import com.oppshan.securedoc.common.I18n;
 import com.oppshan.securedoc.dto.RequestAdminView;
 import com.oppshan.securedoc.dto.RequestDetailView;
 import com.oppshan.securedoc.dto.ResidentView;
+import com.oppshan.securedoc.exception.BusinessException;
 import com.oppshan.securedoc.model.DocumentTemplate;
 import com.oppshan.securedoc.model.Request;
 import com.oppshan.securedoc.service.DocumentService;
@@ -37,6 +38,8 @@ public class RequestManagementBean implements Serializable {
     private static final long serialVersionUID = 8273619482736182937L;
 
     static final String REJECT_NOTE_CLIENT_ID = "detailForm:rejectNote";
+
+    static final String APPROVE_CLIENT_ID = "detailForm:approve";
 
     @Inject
     RequestService service;
@@ -116,26 +119,44 @@ public class RequestManagementBean implements Serializable {
     }
 
     /**
-     * Approves the selected request: generates the PDF from the request's
-     * template, persists a {@code document} row tied 1:1 to the request,
-     * stamps {@code processed_by} with the acting admin, and flips the
-     * request to COMPLETED. All in one transaction inside
+     * Approves the selected request: renders the PDF from the request's
+     * template, stamps its verification QR code, signs it, persists a
+     * {@code document} row tied 1:1 to the request, stamps
+     * {@code processed_by} with the acting admin, and flips the request to
+     * COMPLETED. All in one transaction inside
      * {@link DocumentService#issueForRequest}, so the table never reflects
-     * a half-issued state. PKI signing + QR + verifier portal land in
-     * later tickets.
+     * a half-issued state.
+     *
+     * <p>When issuing is refused (the template doesn't render, signing
+     * isn't set up or isn't working), the reason is attached to the
+     * Approve button and validation is flagged failed, so the sidebar's
+     * {@code oncomplete} keeps it open on the still-pending request.
      */
     public void approve() {
         if (selectedRequest == null) {
             return;
         }
-        final var issued = documentService.issueForRequest(
-                selectedRequest.getId(),
-                organizationBean.getActiveId(),
-                adminAuthBean.getAuthenticatedId());
-        if (issued) {
-            requestList = service.listForOrganization(organizationBean.getActiveId());
+        try {
+            final var issued = documentService.issueForRequest(
+                    selectedRequest.getId(),
+                    organizationBean.getActiveId(),
+                    adminAuthBean.getAuthenticatedId());
+            if (issued) {
+                requestList = service.listForOrganization(organizationBean.getActiveId());
+            }
+            closeDetail();
+        } catch (BusinessException businessException) {
+            showApproveRefusal(businessException);
         }
-        closeDetail();
+    }
+
+    private void showApproveRefusal(BusinessException businessException) {
+        final var facesContext = FacesContext.getCurrentInstance();
+        facesContext.addMessage(APPROVE_CLIENT_ID, new FacesMessage(
+                FacesMessage.SEVERITY_ERROR,
+                i18n.get(businessException.getMessageCode().getValue(), businessException.getArguments()),
+                null));
+        facesContext.validationFailed();
     }
 
     /**
