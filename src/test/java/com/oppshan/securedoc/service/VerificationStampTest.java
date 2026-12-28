@@ -78,7 +78,7 @@ class VerificationStampTest {
         assertThat(verificationStamp.stampLines(REFERENCE), contains(
                 "Electronically issued. No dry seal required.",
                 "Scan the QR or visit securedoc.example/verify.xhtml",
-                "and enter Ref " + REFERENCE + " to view the record.",
+                "and enter Ref " + REFERENCE + " to verify.",
                 "Valid only if this copy matches the record shown.",
                 "Any erasure or alteration voids this document."));
     }
