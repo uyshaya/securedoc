@@ -7,6 +7,7 @@ import jakarta.data.repository.CrudRepository;
 import jakarta.data.repository.Query;
 import jakarta.data.repository.Repository;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -52,6 +53,17 @@ public interface DocumentRepository
             WHERE d.verificationToken = :verificationToken
             """)
     Optional<Document> findByVerificationToken(String verificationToken);
+
+    // Verifier-portal full proof check: the documents whose stored PDF has
+    // this SHA-256 fingerprint. Hits idx_document_file_hash. A list, not an
+    // Optional: the index isn't unique, and two rows with the same bytes
+    // would otherwise throw instead of verifying.
+    @Query("""
+            FROM Document d
+            WHERE d.fileHash = :fileHash
+            ORDER BY d.issuedAt
+            """)
+    List<Document> findByFileHash(String fileHash);
 
     // Display fields for the verifier result, as scalar columns only -- a
     // fetch join would drag in the template's .docx and the requester's ID

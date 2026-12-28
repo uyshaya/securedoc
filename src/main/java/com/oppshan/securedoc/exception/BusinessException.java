@@ -151,6 +151,38 @@ public class BusinessException extends RuntimeException {
         return new BusinessException(MessageCode.DOCUMENT_RENDER_FAILED, cause, referenceNumber);
     }
 
+    // -- Verifier portal ------------------------------------------
+
+    /**
+     * The uploaded image isn't a JPEG or PNG ImageIO can read, or is too
+     * large to decode.
+     */
+    public static BusinessException qrImageUnreadable() {
+        return new BusinessException(MessageCode.VERIFICATION_QR_UNREADABLE);
+    }
+
+    /**
+     * The image holds no readable QR code.
+     */
+    public static BusinessException qrCodeNotFound() {
+        return new BusinessException(MessageCode.VERIFICATION_QR_NOT_FOUND);
+    }
+
+    /**
+     * The QR code doesn't hold a link to this server's verifier portal with
+     * a token.
+     */
+    public static BusinessException qrCodeNotSecureDoc() {
+        return new BusinessException(MessageCode.VERIFICATION_QR_NOT_SECUREDOC);
+    }
+
+    /**
+     * The uploaded file doesn't start with a PDF header.
+     */
+    public static BusinessException uploadNotPdf() {
+        return new BusinessException(MessageCode.VERIFICATION_UPLOAD_NOT_PDF);
+    }
+
     // -- Template management -------------------------------------
 
     public static BusinessException templateUploadNoActiveOrganization() {
