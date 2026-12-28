@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import java.security.cert.X509Certificate;
 import java.time.Instant;
+import java.util.Optional;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
@@ -78,6 +79,28 @@ class SubjectNamesTest {
         final var certificate = certificateFor(new X500Name("CN=No Organization, C=PH"));
 
         assertThrows(IllegalStateException.class, () -> SubjectNames.organizationOf(certificate));
+    }
+
+    @Test
+    void approverOf_returnsTheApproverNamedInALeaf() {
+        final var certificate = certificateFor(SubjectNames.leaf("Barangay San Roque", "REQ-1",
+                "Dela Cruz, Juan \"Jun\" Jr."));
+
+        assertThat(SubjectNames.approverOf(certificate), is(Optional.of("Dela Cruz, Juan \"Jun\" Jr.")));
+    }
+
+    @Test
+    void approverOf_isEmptyWithoutAnOrganizationalUnit() {
+        final var certificate = certificateFor(SubjectNames.intermediate("Barangay San Roque", 2026));
+
+        assertThat(SubjectNames.approverOf(certificate), is(Optional.empty()));
+    }
+
+    @Test
+    void approverOf_isEmptyWhenTheUnitIsNotAnApproval() {
+        final var certificate = certificateFor(new X500Name("CN=REQ-1, OU=Records Section, O=Barangay, C=PH"));
+
+        assertThat(SubjectNames.approverOf(certificate), is(Optional.empty()));
     }
 
     private static X509Certificate certificateFor(X500Name subject) {

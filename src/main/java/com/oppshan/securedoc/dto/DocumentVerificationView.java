@@ -10,15 +10,17 @@ import java.util.Objects;
 
 /**
  * Result of a verifier-portal check on {@code /verify.xhtml}, returned by
- * {@code VerificationService.verifyByReference}.
+ * {@code VerificationService.verifyByReference} and {@code verifyByToken}.
  *
  * <p>Carries only what a verifier needs to compare against the document in
- * hand: document type, issuing office, holder's name, issue date, and the
- * SHA-256 fingerprint. No address, date of birth, or PDF bytes -- the lookup
- * is unauthenticated. The constructor matches the JPQL projection on
- * {@link com.oppshan.securedoc.repository.DocumentRepository#findVerificationDetailsByReferenceNumber},
- * so no LONGBLOB is selected to build it; {@link #result} is set by the
- * service after it re-hashes the stored bytes.
+ * hand: document type, issuing office, holder's name, issue time (also
+ * the signing time), the approving official and the SHA-256 fingerprint. No address,
+ * date of birth, or PDF bytes -- the lookup is unauthenticated. The
+ * constructor matches the JPQL projection on
+ * {@link com.oppshan.securedoc.repository.DocumentRepository#findVerificationDetailsByDocumentId},
+ * so no LONGBLOB is selected to build it; {@link #result} and
+ * {@link #approverName} are set by the service after it checks the stored
+ * bytes and their signature.
  */
 public class DocumentVerificationView implements Serializable {
 
@@ -44,6 +46,10 @@ public class DocumentVerificationView implements Serializable {
 
     @Nullable
     private Result result;
+
+    // Read from the document's signed leaf; set only when the signature checks out.
+    @Nullable
+    private String approverName;
 
     public DocumentVerificationView() {
     }
@@ -74,8 +80,8 @@ public class DocumentVerificationView implements Serializable {
         return builder.append(' ').append(lastName.trim()).toString();
     }
 
-    public boolean isIntact() {
-        return result == Result.INTACT;
+    public boolean isValid() {
+        return result == Result.VALID;
     }
 
     public String getReferenceNumber() {
@@ -142,6 +148,16 @@ public class DocumentVerificationView implements Serializable {
         return this;
     }
 
+    @Nullable
+    public String getApproverName() {
+        return approverName;
+    }
+
+    public DocumentVerificationView setApproverName(@Nullable String approverName) {
+        this.approverName = approverName;
+        return this;
+    }
+
     public String getFileHash() {
         return fileHash;
     }
@@ -177,13 +193,14 @@ public class DocumentVerificationView implements Serializable {
                Objects.equals(lastName, that.lastName) &&
                Objects.equals(issuedAt, that.issuedAt) &&
                Objects.equals(fileHash, that.fileHash) &&
-               result == that.result;
+               result == that.result &&
+               Objects.equals(approverName, that.approverName);
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(referenceNumber, documentName, organizationName,
-                firstName, middleName, lastName, issuedAt, fileHash, result);
+                firstName, middleName, lastName, issuedAt, fileHash, result, approverName);
     }
 
     @Override
@@ -195,16 +212,50 @@ public class DocumentVerificationView implements Serializable {
                 .add("issuedAt", issuedAt)
                 .add("fileHash", fileHash)
                 .add("result", result)
+                .add("approverName", approverName)
                 .toString();
     }
 
     /**
-     * Outcome of re-hashing the stored {@code document_data} and comparing
-     * it to the {@code file_hash} recorded at issuance. Signature checking
-     * adds to this once documents are signed.
+     * The first check that failed, in the order the service runs them, or
+     * {@link #VALID}.
      */
     public enum Result {
-        INTACT,
-        TAMPERED
+
+        /**
+         * Unaltered, signed by this document's leaf, chained to the
+         * SecureDoc root and not revoked.
+         */
+        VALID,
+
+        /**
+         * The stored bytes no longer match the {@code file_hash} recorded
+         * at issuance.
+         */
+        TAMPERED,
+
+        /**
+         * Unaltered, but issued before signing existed, so there is no
+         * signature to check.
+         */
+        UNSIGNED,
+
+        /**
+         * The PDF's signature is missing, malformed, or doesn't verify
+         * with this document's leaf.
+         */
+        INVALID_SIGNATURE,
+
+        /**
+         * The leaf isn't this office's, or its chain doesn't reach the
+         * SecureDoc root, or a certificate wasn't valid when signed.
+         */
+        UNTRUSTED,
+
+        /**
+         * The document's leaf, or its office's signing certificate, was
+         * revoked.
+         */
+        REVOKED
     }
 }
