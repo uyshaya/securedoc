@@ -1,11 +1,19 @@
 <ui:composition xmlns="http://www.w3.org/1999/xhtml"
                 xmlns:ui="jakarta.faces.facelets"
                 xmlns:h="jakarta.faces.html"
+                xmlns:f="jakarta.faces.core"
                 xmlns:p="primefaces"
                 template="/WEB-INF/templates/verify-layout.xhtml">
 
     <ui:define name="pageTitle">
         <title>#{msg['layout.verifier.title']}</title>
+    </ui:define>
+
+    <ui:define name="metadata">
+        <f:metadata>
+            <f:viewParam name="token" value="#{verifyBean.token}"/>
+            <f:viewAction action="#{verifyBean.verifyByToken}" onPostback="false"/>
+        </f:metadata>
     </ui:define>
 
     <ui:define name="content">
@@ -81,12 +89,12 @@
                     <div class="track-result-title">
                         <h:outputText value="#{verifyBean.verification.documentName}"/>
                     </div>
-                    <h:outputText value="#{verifyBean.verification.intact ? msg['verify.result.intact'] : msg['verify.result.tampered']}"
+                    <h:outputText value="#{verifyBean.resultLabel}"
                                   styleClass="status-badge verify-result-#{verifyBean.verification.result}"/>
                 </div>
 
                 <div class="verify-result-note">
-                    #{verifyBean.verification.intact ? msg['verify.result.intact.note'] : msg['verify.result.tampered.note']}
+                    <h:outputText value="#{verifyBean.resultNote}"/>
                 </div>
 
                 <div class="review-list">
@@ -108,6 +116,13 @@
                             <h:outputText value="#{verifyBean.verification.organizationName}"/>
                         </span>
                     </div>
+                    <h:panelGroup layout="block" styleClass="review-item"
+                                  rendered="#{not empty verifyBean.verification.approverName}">
+                        <span class="rv-key">#{msg['verify.result.approvedBy']}</span>
+                        <span class="rv-val">
+                            <h:outputText value="#{verifyBean.verification.approverName}"/>
+                        </span>
+                    </h:panelGroup>
                     <div class="review-item">
                         <span class="rv-key">#{msg['verify.result.issued']}</span>
                         <span class="rv-val">
@@ -124,7 +139,6 @@
                     </div>
                 </div>
 
-                <div class="fhint">#{msg['verify.result.signature.note']}</div>
             </h:panelGroup>
         </h:form>
 

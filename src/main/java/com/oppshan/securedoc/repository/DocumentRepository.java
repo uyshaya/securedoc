@@ -45,6 +45,14 @@ public interface DocumentRepository
             """)
     Optional<Document> findByReferenceNumber(String referenceNumber);
 
+    // Verifier-portal load by the token in the document's QR code. Hits the
+    // unique index on verification_token.
+    @Query("""
+            FROM Document d
+            WHERE d.verificationToken = :verificationToken
+            """)
+    Optional<Document> findByVerificationToken(String verificationToken);
+
     // Display fields for the verifier result, as scalar columns only -- a
     // fetch join would drag in the template's .docx and the requester's ID
     // image (both eager LONGBLOBs) just to read two names.
@@ -58,7 +66,16 @@ public interface DocumentRepository
             JOIN r.template t
             JOIN r.organization o
             JOIN r.requester rq
-            WHERE r.referenceNumber = :referenceNumber
+            WHERE d.id = :documentId
             """)
-    Optional<DocumentVerificationView> findVerificationDetailsByReferenceNumber(String referenceNumber);
+    Optional<DocumentVerificationView> findVerificationDetailsByDocumentId(UUID documentId);
+
+    // The issuing organization, which the document's leaf must belong to.
+    @Query("""
+            SELECT r.organization.id
+            FROM Document d
+            JOIN d.request r
+            WHERE d.id = :documentId
+            """)
+    Optional<UUID> findOrganizationIdByDocumentId(UUID documentId);
 }

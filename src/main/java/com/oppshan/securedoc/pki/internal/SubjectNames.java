@@ -1,5 +1,6 @@
 package com.oppshan.securedoc.pki.internal;
 
+import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.ASN1String;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.asn1.x500.X500NameBuilder;
@@ -8,6 +9,7 @@ import org.bouncycastle.cert.jcajce.JcaX509CertificateHolder;
 
 import java.security.cert.CertificateEncodingException;
 import java.security.cert.X509Certificate;
+import java.util.Optional;
 
 /**
  * Certificate subject names. Names are built attribute by attribute, so
@@ -18,6 +20,7 @@ final class SubjectNames {
 
     static final String PLATFORM_NAME = "SecureDoc";
     private static final String COUNTRY = "PH";
+    private static final String APPROVED_BY_PREFIX = "Approved by ";
 
     private SubjectNames() {
     }
@@ -46,7 +49,7 @@ final class SubjectNames {
         return new X500NameBuilder(BCStyle.INSTANCE)
                 .addRDN(BCStyle.C, COUNTRY)
                 .addRDN(BCStyle.O, organizationName)
-                .addRDN(BCStyle.OU, "Approved by " + approverName)
+                .addRDN(BCStyle.OU, APPROVED_BY_PREFIX + approverName)
                 .addRDN(BCStyle.CN, documentReference)
                 .build();
     }
@@ -59,18 +62,37 @@ final class SubjectNames {
      *                               organization
      */
     static String organizationOf(X509Certificate certificate) {
-        final X500Name subject;
+        final var subject = subjectOf(certificate);
+        return singleValue(subject, BCStyle.O)
+                .orElseThrow(() -> new IllegalStateException("Expected one organization in " + subject));
+    }
+
+    /**
+     * The approver a leaf names ({@code OU=Approved by <name>}),
+     * as the plain value.
+     *
+     * @return empty when the subject has no single such unit
+     */
+    static Optional<String> approverOf(X509Certificate certificate) {
+        return singleValue(subjectOf(certificate), BCStyle.OU)
+                .filter(unit -> unit.startsWith(APPROVED_BY_PREFIX))
+                .map(unit -> unit.substring(APPROVED_BY_PREFIX.length()));
+    }
+
+    private static X500Name subjectOf(X509Certificate certificate) {
         try {
-            subject = new JcaX509CertificateHolder(certificate).getSubject();
+            return new JcaX509CertificateHolder(certificate).getSubject();
         } catch (CertificateEncodingException exception) {
             throw new IllegalStateException("Could not read the certificate's subject", exception);
         }
-        final var organizations = subject.getRDNs(BCStyle.O);
-        if (organizations.length != 1
-                || !(organizations[0].getFirst().getValue() instanceof ASN1String organization)) {
-            throw new IllegalStateException("Expected one organization in " + subject);
+    }
+
+    private static Optional<String> singleValue(X500Name subject, ASN1ObjectIdentifier attributeType) {
+        final var values = subject.getRDNs(attributeType);
+        if (values.length != 1 || !(values[0].getFirst().getValue() instanceof ASN1String value)) {
+            return Optional.empty();
         }
-        return organization.getString();
+        return Optional.of(value.getString());
     }
 
     private static X500Name subject(String organization, String commonName) {

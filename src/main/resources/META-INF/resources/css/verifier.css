@@ -106,12 +106,20 @@
     gap: 14px;
 }
 
-.verify-result-INTACT {
+.verify-result-VALID {
     background: #D1FAE5;
     color: #065F46;
 }
 
-.verify-result-TAMPERED {
+.verify-result-UNSIGNED {
+    background: #FEF3C7;
+    color: #92400E;
+}
+
+.verify-result-TAMPERED,
+.verify-result-INVALID_SIGNATURE,
+.verify-result-UNTRUSTED,
+.verify-result-REVOKED {
     background: #FEE2E2;
     color: #991B1B;
 }

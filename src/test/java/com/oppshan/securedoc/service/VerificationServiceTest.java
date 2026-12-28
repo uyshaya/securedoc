@@ -24,6 +24,7 @@ import java.util.UUID;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.nullValue;
 
 @QuarkusTest
 class VerificationServiceTest {
@@ -46,15 +47,15 @@ class VerificationServiceTest {
 
     @Test
     @Transactional
-    void shouldReportIntactWhenStoredBytesMatchRecordedHash() {
+    void shouldReportUnsignedWhenAnUnsignedDocumentsBytesMatchRecordedHash() {
         final var issued = issueDocument("VRF-OK-", "%PDF issued bytes".getBytes(StandardCharsets.UTF_8), null);
 
         final var result = verificationService.verifyByReference(issued.referenceNumber());
 
         assertThat(result.isPresent(), is(true));
         final var view = result.orElseThrow();
-        assertThat(view.getResult(), is(DocumentVerificationView.Result.INTACT));
-        assertThat(view.isIntact(), is(true));
+        assertThat(view.getResult(), is(DocumentVerificationView.Result.UNSIGNED));
+        assertThat(view.getApproverName(), is(nullValue()));
         assertThat(view.getReferenceNumber(), is(issued.referenceNumber()));
         assertThat(view.getDocumentName(), is(issued.templateName()));
         assertThat(view.getOrganizationName(), is(issued.organizationName()));
@@ -72,7 +73,6 @@ class VerificationServiceTest {
         final var view = verificationService.verifyByReference(issued.referenceNumber()).orElseThrow();
 
         assertThat(view.getResult(), is(DocumentVerificationView.Result.TAMPERED));
-        assertThat(view.isIntact(), is(false));
     }
 
     @Test
