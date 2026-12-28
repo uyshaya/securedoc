@@ -18,4 +18,9 @@
         </resource-bundle>
     </application>
 
+    <!-- An expired /verify.xhtml view redirects to a fresh page instead of the error page. -->
+    <factory>
+        <exception-handler-factory>com.oppshan.securedoc.web.VerifyPageExpiryHandlerFactory</exception-handler-factory>
+    </factory>
+
 </faces-config>

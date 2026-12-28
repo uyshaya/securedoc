@@ -11,24 +11,33 @@ import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.InjectMock;
 import io.quarkus.test.junit.QuarkusTest;
 import io.restassured.RestAssured;
+import io.restassured.filter.session.SessionFilter;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
+import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
+import org.apache.pdfbox.rendering.PDFRenderer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import javax.imageio.ImageIO;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 
@@ -61,6 +70,8 @@ class SignedDocumentVerificationTest {
     // Submitting a request would otherwise try to reach the real mailer.
     @InjectMock
     MailService mailService;
+
+    private static final String EYE_MATCH_MARKER = "verify-eye-match";
 
     private Issued issued;
 
@@ -127,6 +138,7 @@ class SignedDocumentVerificationTest {
         assertThat(page, containsString("verify-result-VALID"));
         assertThat(page, containsString("Issuing Staff"));
         assertThat(page, containsString(issued.referenceNumber()));
+        assertThat(page, containsString(EYE_MATCH_MARKER));
     }
 
     @Test
@@ -141,6 +153,101 @@ class SignedDocumentVerificationTest {
     }
 
     @Test
+    void verifyUpload_ofTheIssuedPdf_reportsValidForTheFileItself() {
+        final var view = verificationService.verifyUpload(issued.pdfBytes()).orElseThrow();
+
+        assertThat(view.getResult(), is(Result.VALID));
+        assertThat(view.isFileChecked(), is(true));
+        assertThat(view.getReferenceNumber(), is(issued.referenceNumber()));
+    }
+
+    @Test
+    void verifyUpload_withOneByteChanged_findsNoMatch() {
+        final var altered = issued.pdfBytes().clone();
+        altered[100] ^= 0x01;
+
+        assertThat(verificationService.verifyUpload(altered).isEmpty(), is(true));
+    }
+
+    @Test
+    void verifyUpload_withBytesAppended_findsNoMatch() {
+        final var appended = Arrays.copyOf(issued.pdfBytes(), issued.pdfBytes().length + 1);
+        appended[appended.length - 1] = '\n';
+
+        assertThat(verificationService.verifyUpload(appended).isEmpty(), is(true));
+    }
+
+    @Test
+    void verifyByQrImage_ofTheStampedPage_reportsTheDocumentValid() throws IOException {
+        final var view = verificationService.verifyByQrImage(firstPageAsPng(issued.pdfBytes())).orElseThrow();
+
+        assertThat(view.getResult(), is(Result.VALID));
+        assertThat(view.isFileChecked(), is(false));
+        assertThat(view.getReferenceNumber(), is(issued.referenceNumber()));
+    }
+
+    @Test
+    void verifyPage_quickCheckCard_opensTheStepsReferenceFormAndImageUpload() {
+        final var browser = new VerifyPageBrowser();
+
+        final var panel = browser.openCard("verifyOptionsForm:optionQuickCheck");
+
+        assertThat(panel, containsString("verifyReferenceForm"));
+        assertThat(panel, containsString("verifyQrImageForm"));
+        assertThat(panel, containsString("Scan the QR code"));
+    }
+
+    @Test
+    void verifyPage_referenceCheck_showsTheResultWithTheEyeMatchWarning() {
+        final var browser = new VerifyPageBrowser();
+        browser.openCard("verifyOptionsForm:optionQuickCheck");
+
+        final var result = browser.checkReference(issued.referenceNumber());
+
+        assertThat(result, containsString("verify-result-VALID"));
+        assertThat(result, containsString(EYE_MATCH_MARKER));
+    }
+
+    @Test
+    void verifyPage_qrImageUpload_showsTheResultWithTheEyeMatchWarning() throws IOException {
+        final var browser = new VerifyPageBrowser();
+        browser.openCard("verifyOptionsForm:optionQuickCheck");
+
+        final var page = browser.upload("verifyQrImageForm", "verifyQrImageForm:btnVerifyQrImage",
+                "page.png", "image/png", firstPageAsPng(issued.pdfBytes()));
+
+        assertThat(page, containsString("verify-result-VALID"));
+        assertThat(page, containsString(EYE_MATCH_MARKER));
+    }
+
+    @Test
+    void verifyPage_fullProofUpload_ofTheIssuedPdf_showsValidWithoutTheWarning() {
+        final var browser = new VerifyPageBrowser();
+        browser.openCard("verifyOptionsForm:optionFullProof");
+
+        final var page = browser.upload("verifyUploadForm", "verifyUploadForm:btnVerifyUpload",
+                "document.pdf", "application/pdf", issued.pdfBytes());
+
+        assertThat(page, containsString("verify-result-VALID"));
+        assertThat(page, not(containsString(EYE_MATCH_MARKER)));
+        assertThat(page, containsString("unchanged byte for byte"));
+    }
+
+    @Test
+    void verifyPage_fullProofUpload_ofAnAlteredPdf_showsNoMatch() {
+        final var altered = issued.pdfBytes().clone();
+        altered[100] ^= 0x01;
+        final var browser = new VerifyPageBrowser();
+        browser.openCard("verifyOptionsForm:optionFullProof");
+
+        final var page = browser.upload("verifyUploadForm", "verifyUploadForm:btnVerifyUpload",
+                "document.pdf", "application/pdf", altered);
+
+        assertThat(page, containsString("No issued document matches this file"));
+        assertThat(page, not(containsString("verify-result-")));
+    }
+
+    @Test
     void verifyByToken_withUnknownToken_findsNothing() {
         assertThat(verificationService.verifyByToken(UUID.randomUUID().toString()).isEmpty(), is(true));
     }
@@ -151,7 +258,7 @@ class SignedDocumentVerificationTest {
                 .setParameter("requestId", seeded.requestId())
                 .getSingleResult();
         return new Issued(document.getId(), document.getVerificationToken(), document.getCertificateId(),
-                seeded.referenceNumber(), seeded.organizationName());
+                seeded.referenceNumber(), seeded.organizationName(), document.getDocumentData());
     }
 
     private Seeded seed() {
@@ -211,6 +318,111 @@ class SignedDocumentVerificationTest {
     }
 
     private record Issued(UUID documentId, String verificationToken, UUID leafId, String referenceNumber,
-                          String organizationName) {
+                          String organizationName, byte[] pdfBytes) {
+    }
+
+    /**
+     * Page 1 rendered at 200 dpi, as a phone photo of the printout would
+     * show it.
+     */
+    private static byte[] firstPageAsPng(byte[] pdfBytes) throws IOException {
+        try (final var document = Loader.loadPDF(pdfBytes)) {
+            final var image = new PDFRenderer(document).renderImageWithDPI(0, 200);
+            final var output = new ByteArrayOutputStream();
+            ImageIO.write(image, "png", output);
+            return output.toByteArray();
+        }
+    }
+
+    /**
+     * Drives {@code /verify.xhtml} the way PrimeFaces does: one session,
+     * the view state carried from response to request, card clicks and the
+     * reference check as ajax posts, uploads as multipart form posts.
+     */
+    private static final class VerifyPageBrowser {
+
+        private static final Pattern VIEW_STATE_INPUT =
+                Pattern.compile("name=\"jakarta\\.faces\\.ViewState\"[^>]*value=\"([^\"]+)\"");
+        private static final Pattern VIEW_STATE_UPDATE =
+                Pattern.compile("jakarta\\.faces\\.ViewState[^\"]*\"><!\\[CDATA\\[([^\\]]+)]]>");
+
+        // MyFaces decodes a form only when its hidden <form id>_SUBMIT field comes back.
+        private static final String FORM_SUBMITTED_SUFFIX = "_SUBMIT";
+
+        private final SessionFilter session = new SessionFilter();
+        private final String action;
+        private String viewState;
+        private String lastPartialResponse = "";
+
+        VerifyPageBrowser() {
+            final var page = RestAssured.given().filter(session).get("/verify.xhtml")
+                    .then().statusCode(200).extract().asString();
+            // RestAssured would encode the ;jsessionid path parameter; the session cookie carries it anyway.
+            action = formAction(page, "verifyOptionsForm").replaceFirst(";jsessionid=[^?]*", "");
+            viewState = firstMatch(VIEW_STATE_INPUT, page);
+        }
+
+        String openCard(String linkId) {
+            return ajax("verifyOptionsForm", linkId, linkId, Map.of());
+        }
+
+        String checkReference(String referenceNumber) {
+            return ajax("verifyReferenceForm", "verifyReferenceForm:btnVerifyReference", "verifyReferenceForm",
+                    Map.of("verifyReferenceForm:referenceInput", referenceNumber));
+        }
+
+        String upload(String formId, String buttonId, String fileName, String contentType, byte[] content) {
+            final var page = RestAssured.given().filter(session)
+                    .multiPart(formId + FORM_SUBMITTED_SUFFIX, "1")
+                    .multiPart("jakarta.faces.ViewState", viewState)
+                    .multiPart(buttonId, "")
+                    .multiPart(fileInputName(formId), fileName, content, contentType)
+                    .post(action)
+                    .then().statusCode(200).extract().asString();
+            viewState = firstMatch(VIEW_STATE_INPUT, page);
+            return page;
+        }
+
+        private String ajax(String formId, String sourceId, String execute, Map<String, String> fields) {
+            final var response = RestAssured.given().filter(session)
+                    .header("Faces-Request", "partial/ajax")
+                    .contentType("application/x-www-form-urlencoded; charset=UTF-8")
+                    .formParam(formId + FORM_SUBMITTED_SUFFIX, "1")
+                    .formParam("jakarta.faces.ViewState", viewState)
+                    .formParam("jakarta.faces.partial.ajax", "true")
+                    .formParam("jakarta.faces.source", sourceId)
+                    .formParam("jakarta.faces.partial.execute", execute)
+                    .formParam("jakarta.faces.partial.render", "verifyBody")
+                    .formParam(sourceId, sourceId)
+                    .formParams(fields)
+                    .post(action)
+                    .then().statusCode(200).extract().asString();
+            final Matcher update = VIEW_STATE_UPDATE.matcher(response);
+            if (update.find()) {
+                viewState = update.group(1);
+            }
+            lastPartialResponse = response;
+            return response;
+        }
+
+        private String fileInputName(String formId) {
+            final Matcher matcher = Pattern.compile("<input[^>]*type=\"file\"[^>]*name=\"(" + Pattern.quote(formId)
+                    + ":[^\"]+)\"").matcher(lastPartialResponse);
+            assertThat("file input in " + formId, matcher.find(), is(true));
+            return matcher.group(1);
+        }
+
+        private static String formAction(String html, String formId) {
+            final Matcher matcher = Pattern.compile("<form id=\"" + Pattern.quote(formId)
+                    + "\"[^>]*action=\"([^\"]+)\"").matcher(html);
+            assertThat("form " + formId, matcher.find(), is(true));
+            return matcher.group(1).replace("&amp;", "&");
+        }
+
+        private static String firstMatch(Pattern pattern, String text) {
+            final Matcher matcher = pattern.matcher(text);
+            assertThat(pattern.pattern(), matcher.find(), is(true));
+            return matcher.group(1);
+        }
     }
 }

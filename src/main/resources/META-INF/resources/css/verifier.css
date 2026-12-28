@@ -9,7 +9,17 @@
     gap: 12px;
 }
 
+.verify-body {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+/* The cards are command links: no underline, ink from the card's own text. */
 .verify-option {
+    color: inherit;
+    text-decoration: none;
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     gap: 14px;
@@ -24,6 +34,13 @@
     transition: border-color 0.15s, background 0.15s, box-shadow 0.15s, transform 0.1s;
 }
 
+/* The saga theme underlines and recolours command links on hover (body .ui-commandlink:hover). */
+body .ui-commandlink.verify-option:hover,
+body .ui-commandlink.verify-option:focus {
+    color: inherit;
+    text-decoration: none;
+}
+
 .verify-option:hover {
     border-color: var(--navy-mid);
     background: var(--blue-tint);
@@ -32,6 +49,16 @@
 
 .verify-option:active {
     transform: scale(0.99);
+}
+
+.verify-option:focus-visible {
+    outline: 2px solid var(--navy-mid);
+    outline-offset: 2px;
+}
+
+.verify-option-open {
+    border-color: var(--navy-mid);
+    background: var(--blue-tint);
 }
 
 .verify-option-letter {
@@ -70,34 +97,83 @@
     color: var(--navy);
 }
 
-.verify-option-arrow {
+/* -- Option panels -- */
+.verify-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    background: var(--white);
+    border: 0.5px solid var(--border);
+    border-radius: 10px;
+    padding: 18px;
+}
+
+.verify-panel-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.verify-panel-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--navy);
+}
+
+.verify-steps {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 12.5px;
+    line-height: 1.55;
     color: var(--tx-m);
-    flex-shrink: 0;
-    display: flex;
-    transition: transform 0.15s, color 0.15s;
 }
 
-.verify-option:hover .verify-option-arrow {
-    color: var(--navy-mid);
-    transform: translateX(2px);
+.verify-steps li + li {
+    margin-top: 4px;
 }
 
-/* -- Reference-number check -- */
-.verify-divider {
+.verify-upload-form {
     display: flex;
-    align-items: center;
+    flex-direction: column;
+    gap: 14px;
+}
+
+/* A timed-out page: information, not an error. */
+.verify-timed-out {
+    display: flex;
     gap: 10px;
-    font-size: 11px;
-    letter-spacing: 1px;
-    text-transform: uppercase;
-    color: var(--tx-f);
+    align-items: flex-start;
+    background: var(--blue-tint);
+    border: 0.5px solid var(--border);
+    border-left: 3px solid var(--navy-mid);
+    border-radius: var(--r-sm);
+    padding: 10px 13px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--navy);
 }
 
-.verify-divider::before,
-.verify-divider::after {
-    content: "";
-    flex: 1;
-    border-top: 0.5px solid var(--border);
+.verify-timed-out .pi {
+    margin-top: 2px;
+}
+
+/* Lookups check SecureDoc's copy only: an amber call-out, not an error. */
+.verify-eye-match {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    background: #FEF3C7;
+    border: 0.5px solid #FCD34D;
+    border-left: 3px solid #D97706;
+    border-radius: var(--r-sm);
+    padding: 10px 13px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: #78350F;
+}
+
+.verify-eye-match .pi {
+    margin-top: 2px;
 }
 
 .verify-reference-form {

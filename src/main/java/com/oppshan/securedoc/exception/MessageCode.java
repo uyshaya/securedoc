@@ -48,6 +48,12 @@ public enum MessageCode {
     // -- Document issuance ---------------------------------------
     DOCUMENT_RENDER_FAILED("document.render.failed"),
 
+    // -- Verifier portal -----------------------------------------
+    VERIFICATION_QR_UNREADABLE("verification.qr.unreadable"),
+    VERIFICATION_QR_NOT_FOUND("verification.qr.not.found"),
+    VERIFICATION_QR_NOT_SECUREDOC("verification.qr.not.securedoc"),
+    VERIFICATION_UPLOAD_NOT_PDF("verification.upload.not.pdf"),
+
     // -- Template management -------------------------------------
     TEMPLATE_UNKNOWN_ORGANIZATION("template.unknown.organization"),
     TEMPLATE_UPLOAD_NO_ACTIVE_ORGANIZATION("template.upload.no.active.organization"),

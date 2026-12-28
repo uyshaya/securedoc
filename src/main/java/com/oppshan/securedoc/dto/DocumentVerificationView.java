@@ -10,7 +10,8 @@ import java.util.Objects;
 
 /**
  * Result of a verifier-portal check on {@code /verify.xhtml}, returned by
- * {@code VerificationService.verifyByReference} and {@code verifyByToken}.
+ * {@code VerificationService.verifyByReference}, {@code verifyByToken},
+ * {@code verifyByQrImage} and {@code verifyUpload}.
  *
  * <p>Carries only what a verifier needs to compare against the document in
  * hand: document type, issuing office, holder's name, issue time (also
@@ -18,9 +19,9 @@ import java.util.Objects;
  * date of birth, or PDF bytes -- the lookup is unauthenticated. The
  * constructor matches the JPQL projection on
  * {@link com.oppshan.securedoc.repository.DocumentRepository#findVerificationDetailsByDocumentId},
- * so no LONGBLOB is selected to build it; {@link #result} and
- * {@link #approverName} are set by the service after it checks the stored
- * bytes and their signature.
+ * so no LONGBLOB is selected to build it; {@link #result},
+ * {@link #approverName} and {@link #fileChecked} are set by the service
+ * after it checks the bytes and their signature.
  */
 public class DocumentVerificationView implements Serializable {
 
@@ -50,6 +51,10 @@ public class DocumentVerificationView implements Serializable {
     // Read from the document's signed leaf; set only when the signature checks out.
     @Nullable
     private String approverName;
+
+    // True when the verifier uploaded the PDF and it is the issued file byte
+    // for byte; false for lookups, which only check the stored copy.
+    private boolean fileChecked;
 
     public DocumentVerificationView() {
     }
@@ -177,6 +182,19 @@ public class DocumentVerificationView implements Serializable {
         return this;
     }
 
+    /**
+     * Whether the check covered the verifier's own file (an upload) rather
+     * than only the copy SecureDoc stored (a QR code or reference lookup).
+     */
+    public boolean isFileChecked() {
+        return fileChecked;
+    }
+
+    public DocumentVerificationView setFileChecked(boolean fileChecked) {
+        this.fileChecked = fileChecked;
+        return this;
+    }
+
     @Override
     public boolean equals(Object other) {
         if (this == other) {
@@ -194,13 +212,14 @@ public class DocumentVerificationView implements Serializable {
                Objects.equals(issuedAt, that.issuedAt) &&
                Objects.equals(fileHash, that.fileHash) &&
                result == that.result &&
-               Objects.equals(approverName, that.approverName);
+               Objects.equals(approverName, that.approverName) &&
+               fileChecked == that.fileChecked;
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(referenceNumber, documentName, organizationName,
-                firstName, middleName, lastName, issuedAt, fileHash, result, approverName);
+                firstName, middleName, lastName, issuedAt, fileHash, result, approverName, fileChecked);
     }
 
     @Override
@@ -213,6 +232,7 @@ public class DocumentVerificationView implements Serializable {
                 .add("fileHash", fileHash)
                 .add("result", result)
                 .add("approverName", approverName)
+                .add("fileChecked", fileChecked)
                 .toString();
     }
 

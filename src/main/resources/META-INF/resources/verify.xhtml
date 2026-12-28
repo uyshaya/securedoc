@@ -3,6 +3,7 @@
                 xmlns:h="jakarta.faces.html"
                 xmlns:f="jakarta.faces.core"
                 xmlns:p="primefaces"
+                xmlns:pt="jakarta.faces.passthrough"
                 template="/WEB-INF/templates/verify-layout.xhtml">
 
     <ui:define name="pageTitle">
@@ -12,7 +13,8 @@
     <ui:define name="metadata">
         <f:metadata>
             <f:viewParam name="token" value="#{verifyBean.token}"/>
-            <f:viewAction action="#{verifyBean.verifyByToken}" onPostback="false"/>
+            <f:viewParam name="expired" value="#{verifyBean.expired}"/>
+            <f:viewAction action="#{verifyBean.arrive}" onPostback="false"/>
         </f:metadata>
     </ui:define>
 
@@ -23,63 +25,129 @@
             <div class="sec-sub">#{msg['verify.section.sub']}</div>
         </div>
 
-        <div class="verify-options">
+        <h:panelGroup id="verifyBody" layout="block" styleClass="verify-body">
 
-            <button type="button" class="verify-option">
-                <span class="verify-option-letter">#{msg['verify.option.a.label']}</span>
-                <span class="verify-option-body">
-                    <span class="verify-option-eyebrow">#{msg['verify.option.a.eyebrow']}</span>
-                    <span class="verify-option-title">#{msg['verify.option.a.title']}</span>
-                    <span class="portal-desc">#{msg['verify.option.a.desc']}</span>
-                </span>
-                <span class="verify-option-arrow">
-                    <i class="pi pi-angle-right"></i>
-                </span>
-            </button>
+            <h:form id="verifyOptionsForm" styleClass="verify-options">
+                <p:commandLink id="optionQuickCheck"
+                               action="#{verifyBean.openQuickCheck}"
+                               process="@this"
+                               update=":verifyBody"
+                               styleClass="verify-option #{verifyBean.quickCheckOpen ? 'verify-option-open' : ''}"
+                               pt:aria-expanded="#{verifyBean.quickCheckOpen}">
+                    <span class="verify-option-letter">#{msg['verify.option.a.label']}</span>
+                    <span class="verify-option-body">
+                        <span class="verify-option-eyebrow">#{msg['verify.option.a.eyebrow']}</span>
+                        <span class="verify-option-title">#{msg['verify.option.a.title']}</span>
+                        <span class="portal-desc">#{msg['verify.option.a.desc']}</span>
+                    </span>
+                </p:commandLink>
 
-            <button type="button" class="verify-option">
-                <span class="verify-option-letter">#{msg['verify.option.b.label']}</span>
-                <span class="verify-option-body">
-                    <span class="verify-option-eyebrow">#{msg['verify.option.b.eyebrow']}</span>
-                    <span class="verify-option-title">#{msg['verify.option.b.title']}</span>
-                    <span class="portal-desc">#{msg['verify.option.b.desc']}</span>
-                </span>
-                <span class="verify-option-arrow">
-                    <i class="pi pi-angle-right"></i>
-                </span>
-            </button>
+                <p:commandLink id="optionFullProof"
+                               action="#{verifyBean.openFullProof}"
+                               process="@this"
+                               update=":verifyBody"
+                               styleClass="verify-option #{verifyBean.fullProofOpen ? 'verify-option-open' : ''}"
+                               pt:aria-expanded="#{verifyBean.fullProofOpen}">
+                    <span class="verify-option-letter">#{msg['verify.option.b.label']}</span>
+                    <span class="verify-option-body">
+                        <span class="verify-option-eyebrow">#{msg['verify.option.b.eyebrow']}</span>
+                        <span class="verify-option-title">#{msg['verify.option.b.title']}</span>
+                        <span class="portal-desc">#{msg['verify.option.b.desc']}</span>
+                    </span>
+                </p:commandLink>
+            </h:form>
 
-        </div>
-
-        <div class="verify-divider">#{msg['verify.reference.divider']}</div>
-
-        <h:form id="verifyReferenceForm" styleClass="verify-reference-form">
-            <div class="fwrap">
-                <p:outputLabel for="referenceInput" styleClass="flabel">
-                    #{msg['verify.reference.label']}
-                </p:outputLabel>
-                <div class="track-input-row">
-                    <p:inputText id="referenceInput"
-                                 value="#{verifyBean.referenceNumber}"
-                                 placeholder="#{msg['verify.reference.placeholder']}"
-                                 autocomplete="off"
-                                 required="true"
-                                 requiredMessage="#{msg['verify.reference.required']}"/>
-                    <p:commandButton id="btnVerifyReference"
-                                     value="#{msg['verify.reference.btn']}"
-                                     styleClass="btn-inline"
-                                     action="#{verifyBean.verifyByReference}"
-                                     process="@form"
-                                     update="@form"/>
+            <h:panelGroup id="quickCheckPanel" layout="block" styleClass="verify-panel"
+                          rendered="#{verifyBean.quickCheckOpen}">
+                <div class="verify-panel-section">
+                    <div class="verify-panel-title">#{msg['verify.scan.title']}</div>
+                    <ol class="verify-steps">
+                        <li>#{msg['verify.scan.phone']}</li>
+                        <li>#{msg['verify.scan.computer']}</li>
+                    </ol>
                 </div>
-                <p:message for="referenceInput" display="text"/>
-                <span class="fhint">#{msg['verify.reference.hint']}</span>
-            </div>
+
+                <h:form id="verifyReferenceForm" styleClass="verify-reference-form">
+                    <div class="fwrap">
+                        <p:outputLabel for="referenceInput" styleClass="flabel">
+                            #{msg['verify.reference.label']}
+                        </p:outputLabel>
+                        <div class="track-input-row">
+                            <p:inputText id="referenceInput"
+                                         value="#{verifyBean.referenceNumber}"
+                                         placeholder="#{msg['verify.reference.placeholder']}"
+                                         autocomplete="off"
+                                         required="true"
+                                         requiredMessage="#{msg['verify.reference.required']}"/>
+                            <p:commandButton id="btnVerifyReference"
+                                             value="#{msg['verify.reference.btn']}"
+                                             styleClass="btn-inline"
+                                             action="#{verifyBean.verifyByReference}"
+                                             process="@form"
+                                             update=":verifyBody"/>
+                        </div>
+                        <p:message for="referenceInput" display="text"/>
+                        <span class="fhint">#{msg['verify.reference.hint']}</span>
+                    </div>
+                </h:form>
+
+                <h:form id="verifyQrImageForm" enctype="multipart/form-data" styleClass="verify-upload-form">
+                    <div class="fwrap">
+                        <label class="flabel" for="qrImageInput">#{msg['verify.qrImage.label']}</label>
+                        <div class="track-input-row">
+                            <p:fileUpload id="qrImageInput"
+                                          value="#{verifyBean.qrImage}"
+                                          mode="simple"
+                                          skinSimple="true"
+                                          accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+                                          chooseIcon="pi pi-image"
+                                          chooseLabel="#{msg['verify.qrImage.choose']}"/>
+                            <p:commandButton id="btnVerifyQrImage"
+                                             value="#{msg['verify.qrImage.btn']}"
+                                             styleClass="btn-inline"
+                                             action="#{verifyBean.verifyQrImage}"
+                                             ajax="false"/>
+                        </div>
+                        <span class="fhint">#{msg['verify.qrImage.hint']}</span>
+                    </div>
+                </h:form>
+            </h:panelGroup>
+
+            <h:panelGroup id="fullProofPanel" layout="block" styleClass="verify-panel"
+                          rendered="#{verifyBean.fullProofOpen}">
+                <h:form id="verifyUploadForm" enctype="multipart/form-data" styleClass="verify-upload-form">
+                    <div class="fwrap">
+                        <label class="flabel" for="pdfFileInput">#{msg['verify.upload.label']}</label>
+                        <div class="track-input-row">
+                            <p:fileUpload id="pdfFileInput"
+                                          value="#{verifyBean.pdfFile}"
+                                          mode="simple"
+                                          skinSimple="true"
+                                          accept="application/pdf,.pdf"
+                                          chooseIcon="pi pi-file-pdf"
+                                          chooseLabel="#{msg['verify.upload.choose']}"/>
+                            <p:commandButton id="btnVerifyUpload"
+                                             value="#{msg['verify.upload.btn']}"
+                                             styleClass="btn-inline"
+                                             action="#{verifyBean.verifyUpload}"
+                                             ajax="false"/>
+                        </div>
+                        <span class="fhint">#{msg['verify.upload.hint']}</span>
+                    </div>
+                </h:form>
+            </h:panelGroup>
+
+            <h:panelGroup layout="block"
+                          styleClass="verify-timed-out"
+                          rendered="#{verifyBean.timedOutNoticeShown}">
+                <i class="pi pi-clock" aria-hidden="true"></i>
+                <h:outputText value="#{msg['verify.timedOut']}"/>
+            </h:panelGroup>
 
             <h:panelGroup layout="block"
                           styleClass="notice-error show"
-                          rendered="#{verifyBean.notFound}">
-                #{msg['verify.reference.notFound']}
+                          rendered="#{not empty verifyBean.notice}">
+                <h:outputText value="#{verifyBean.notice}"/>
             </h:panelGroup>
 
             <h:panelGroup layout="block"
@@ -96,6 +164,11 @@
                 <div class="verify-result-note">
                     <h:outputText value="#{verifyBean.resultNote}"/>
                 </div>
+
+                <h:panelGroup layout="block" styleClass="verify-eye-match" rendered="#{verifyBean.eyeMatchNeeded}">
+                    <i class="pi pi-eye" aria-hidden="true"></i>
+                    <h:outputText value="#{msg['verify.eyeMatch']}"/>
+                </h:panelGroup>
 
                 <div class="review-list">
                     <div class="review-item">
@@ -140,7 +213,7 @@
                 </div>
 
             </h:panelGroup>
-        </h:form>
+        </h:panelGroup>
 
     </ui:define>
 
