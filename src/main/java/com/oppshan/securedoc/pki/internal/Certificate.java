@@ -4,6 +4,8 @@ import com.google.common.base.MoreObjects;
 import com.oppshan.securedoc.pki.api.CertificateStatus;
 import com.oppshan.securedoc.pki.api.CertificateSummary;
 import com.oppshan.securedoc.pki.api.CertificateType;
+import com.oppshan.securedoc.pki.api.Revocation;
+import com.oppshan.securedoc.pki.api.RevocationReason;
 import jakarta.annotation.Nullable;
 import jakarta.persistence.Basic;
 import jakarta.persistence.Column;
@@ -150,6 +152,12 @@ public class Certificate implements Serializable {
     @Nullable
     private Instant revokedAt;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "revocation_reason",
+            columnDefinition = "ENUM('KEY_COMPROMISE','SUPERSEDED','CESSATION_OF_OPERATION','PRIVILEGE_WITHDRAWN')")
+    @Nullable
+    private RevocationReason revocationReason;
+
     // When the key is believed to have leaked; documents signed earlier
     // stay valid. Set only for a compromised intermediate.
     @Column(name = "compromised_at")
@@ -205,9 +213,42 @@ public class Certificate implements Serializable {
         return CertificateStatus.VALID;
     }
 
+    /**
+     * Its summary at {@code moment}. A leaf's summary also names its
+     * document's reference and approving official, read from the
+     * certificate's subject.
+     */
     public CertificateSummary toSummary(Instant moment) {
+        final var leafCertificate = certificateType == CertificateType.LEAF
+                ? PemEncoding.decodeCertificate(certificatePem)
+                : null;
+        final var documentReference = leafCertificate == null
+                ? null
+                : SubjectNames.commonNameOf(leafCertificate).orElse(null);
+        final var approverName = leafCertificate == null
+                ? null
+                : SubjectNames.approverOf(leafCertificate).orElse(null);
         return new CertificateSummary(id, certificateType, subjectDn, serialNumber,
-                notBefore, notAfter, statusAt(moment));
+                notBefore, notAfter, statusAt(moment), documentReference, approverName, revocation());
+    }
+
+    /**
+     * True when it can sign at {@code moment}: active, unrevoked and within
+     * its validity.
+     */
+    public boolean isUsableAt(Instant moment) {
+        return active && statusAt(moment) == CertificateStatus.VALID;
+    }
+
+    @Nullable
+    private Revocation revocation() {
+        if (revokedAt == null) {
+            return null;
+        }
+        // revoke() always writes a reason; a row revoked without one (only
+        // by editing the table directly) counts as withdrawn.
+        final var reason = revocationReason == null ? RevocationReason.PRIVILEGE_WITHDRAWN : revocationReason;
+        return new Revocation(revokedAt, reason, compromisedAt);
     }
 
     public UUID getId() {
@@ -331,6 +372,16 @@ public class Certificate implements Serializable {
     }
 
     @Nullable
+    public RevocationReason getRevocationReason() {
+        return revocationReason;
+    }
+
+    public Certificate setRevocationReason(@Nullable RevocationReason revocationReason) {
+        this.revocationReason = revocationReason;
+        return this;
+    }
+
+    @Nullable
     public Instant getCompromisedAt() {
         return compromisedAt;
     }
@@ -382,6 +433,7 @@ public class Certificate implements Serializable {
                 .add("notAfter", notAfter)
                 .add("active", active)
                 .add("revokedAt", revokedAt)
+                .add("revocationReason", revocationReason)
                 .toString();
     }
 }

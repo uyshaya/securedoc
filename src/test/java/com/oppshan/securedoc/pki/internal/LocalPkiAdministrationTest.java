@@ -4,6 +4,8 @@ import com.oppshan.securedoc.pki.api.CertificateStatus;
 import com.oppshan.securedoc.pki.api.CertificateType;
 import com.oppshan.securedoc.pki.api.PkiAdministration;
 import com.oppshan.securedoc.pki.api.PkiException;
+import com.oppshan.securedoc.pki.api.RevocationReason;
+import com.oppshan.securedoc.pki.api.RevokeRequest;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import io.quarkus.test.junit.QuarkusTest;
 import jakarta.inject.Inject;
@@ -148,6 +150,26 @@ class LocalPkiAdministrationTest {
         final var installed = pkiAdministration.setUp(UUID.randomUUID(), longName);
 
         assertThat(installed.subject().contains(longName), is(true));
+    }
+
+    @Test
+    void revoke_storesTheRevocationAndChangesTheRowOnlyOnce() {
+        final var organizationId = UUID.randomUUID();
+        final var intermediate = pkiAdministration.setUp(organizationId, "Barangay Revoked Once");
+        final var revokedAt = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+
+        pkiAdministration.revoke(new RevokeRequest(organizationId, intermediate.id(),
+                RevocationReason.KEY_COMPROMISE, intermediate.notBefore(), revokedAt));
+        final int secondUpdate = inTransaction(() -> certificateRepository.revoke(intermediate.id(),
+                revokedAt.plusSeconds(60), RevocationReason.KEY_COMPROMISE, revokedAt));
+
+        assertThat(secondUpdate, is(0));
+        final var stored = inTransaction(() -> certificateRepository.findById(intermediate.id()).orElseThrow());
+        assertThat(stored.getRevokedAt(), is(revokedAt));
+        assertThat(stored.getRevocationReason(), is(RevocationReason.KEY_COMPROMISE));
+        assertThat(stored.getCompromisedAt(), is(intermediate.notBefore()));
+        assertThat(pkiAdministration.status(organizationId).isSetUp(), is(false));
+        assertThat(pkiAdministration.revokedCertificates(organizationId).get(0).id(), is(intermediate.id()));
     }
 
     private UUID symmetricKeyIdFor(UUID certificateId) {

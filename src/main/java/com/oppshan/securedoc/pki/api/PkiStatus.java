@@ -8,8 +8,9 @@ import java.io.Serializable;
  * @param root         the SecureDoc root, or {@code null} when this server
  *                     can't sign with one (no PKI master key
  *                     configured)
- * @param intermediate the organization's active, unrevoked intermediate, or
- *                     {@code null} before signing is set up
+ * @param intermediate the organization's usable intermediate (active,
+ *                     unrevoked and valid now), or {@code null} before
+ *                     signing is set up or once it expired or was revoked
  */
 public record PkiStatus(CertificateSummary root, CertificateSummary intermediate) implements Serializable {
 
@@ -18,7 +19,7 @@ public record PkiStatus(CertificateSummary root, CertificateSummary intermediate
     }
 
     /**
-     * True once signing is set up: an active intermediate exists.
+     * True once signing is set up: a usable intermediate exists.
      */
     public boolean isSetUp() {
         return intermediate != null;

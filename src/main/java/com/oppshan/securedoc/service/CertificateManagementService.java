@@ -85,7 +85,8 @@ public class CertificateManagementService {
         return switch (code) {
             case ROOT_NOT_CONFIGURED -> MessageCode.SIGNING_ROOT_NOT_CONFIGURED;
             case ALREADY_SET_UP -> MessageCode.SIGNING_ALREADY_SET_UP;
-            case NOT_SET_UP, INTERMEDIATE_UNUSABLE, UNKNOWN_CERTIFICATE -> null;
+            case NOT_SET_UP, INTERMEDIATE_UNUSABLE, UNKNOWN_CERTIFICATE, ALREADY_REVOKED, REASON_NOT_ALLOWED,
+                 INVALID_COMPROMISE_TIME -> null;
         };
     }
 }

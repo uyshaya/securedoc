@@ -1,6 +1,11 @@
 package com.oppshan.securedoc.bean;
 
 import com.oppshan.securedoc.common.I18n;
+import com.oppshan.securedoc.dto.CompromiseReportCreate;
+import com.oppshan.securedoc.dto.DocumentRevocationCreate;
+import com.oppshan.securedoc.dto.RevocableDocumentView;
+import com.oppshan.securedoc.dto.RevokedCertificateView;
+import com.oppshan.securedoc.model.Staff;
 import com.oppshan.securedoc.exception.BusinessException;
 import com.oppshan.securedoc.exception.MessageCode;
 import com.oppshan.securedoc.pki.api.CertificateStatus;
@@ -8,14 +13,20 @@ import com.oppshan.securedoc.pki.api.CertificateSummary;
 import com.oppshan.securedoc.pki.api.CertificateType;
 import com.oppshan.securedoc.pki.api.PkiException;
 import com.oppshan.securedoc.pki.api.PkiStatus;
+import com.oppshan.securedoc.pki.api.RevocationReason;
 import com.oppshan.securedoc.service.CertificateManagementService;
+import com.oppshan.securedoc.service.RevocationService;
 import jakarta.faces.application.FacesMessage;
+import jakarta.faces.context.ExternalContext;
 import jakarta.faces.context.FacesContext;
+import jakarta.servlet.http.HttpServletRequest;
 import org.jboss.logging.Logger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -23,6 +34,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -31,12 +43,15 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.nullValue;
+import static org.hamcrest.Matchers.sameInstance;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 
 @ExtendWith(MockitoExtension.class)
@@ -47,7 +62,13 @@ class CertificatesBeanTest {
     private CertificateManagementService certificateManagementService;
 
     @Mock
+    private RevocationService revocationService;
+
+    @Mock
     private OrganizationBean organizationBean;
+
+    @Mock
+    private AdminAuthBean adminAuthBean;
 
     @Mock
     private I18n i18n;
@@ -57,6 +78,20 @@ class CertificatesBeanTest {
 
     @Mock
     private FacesContext facesContext;
+
+    @Mock
+    private ExternalContext externalContext;
+
+    @Mock
+    private HttpServletRequest httpRequest;
+
+    @Captor
+    private ArgumentCaptor<DocumentRevocationCreate> documentRevocationCaptor;
+
+    @Captor
+    private ArgumentCaptor<CompromiseReportCreate> compromiseReportCaptor;
+
+    private final UUID ownerId = UUID.randomUUID();
 
     private CertificatesBean bean;
     private MockedStatic<FacesContext> facesContextMock;
@@ -78,8 +113,14 @@ class CertificatesBeanTest {
         }).given(facesContext).addMessage(any(), any(FacesMessage.class));
         facesContextMock = mockStatic(FacesContext.class);
         facesContextMock.when(FacesContext::getCurrentInstance).thenReturn(facesContext);
+        given(facesContext.getExternalContext()).willReturn(externalContext);
+        given(externalContext.getRequest()).willReturn(httpRequest);
+        given(httpRequest.getRemoteAddr()).willReturn("203.0.113.7");
+        given(adminAuthBean.getAuthenticatedId()).willReturn(ownerId);
+        given(adminAuthBean.getRole()).willReturn(Staff.Role.OWNER);
 
-        bean = new CertificatesBean(certificateManagementService, organizationBean, i18n, logger);
+        bean = new CertificatesBean(certificateManagementService, revocationService, organizationBean, adminAuthBean,
+                i18n, logger);
         bean.init();
     }
 
@@ -221,5 +262,214 @@ class CertificatesBeanTest {
     private static CertificateSummary summary(CertificateType type, CertificateStatus status) {
         return new CertificateSummary(UUID.randomUUID(), type, "CN=Test", "abc123",
                 Instant.parse("2026-01-01T00:00:00Z"), Instant.parse("2031-01-01T00:00:00Z"), status);
+    }
+
+    @Test
+    void init_splitsRevokedDocumentsFromRevokedIssuingCertificates() {
+        final var newerDocument = new RevokedCertificateView().setCertificateId(UUID.randomUUID())
+                .setDocumentReference("ref-2").setReason(RevocationReason.PRIVILEGE_WITHDRAWN);
+        final var issuing = new RevokedCertificateView().setCertificateId(UUID.randomUUID())
+                .setReason(RevocationReason.KEY_COMPROMISE);
+        final var olderDocument = new RevokedCertificateView().setCertificateId(UUID.randomUUID())
+                .setDocumentReference("ref-1").setReason(RevocationReason.PRIVILEGE_WITHDRAWN);
+        given(revocationService.revokedCertificates(organizationId))
+                .willReturn(List.of(newerDocument, issuing, olderDocument));
+
+        bean.init();
+
+        assertThat(bean.getRevokedDocuments(), contains(newerDocument, olderDocument));
+        assertThat(bean.getRevokedIssuingCertificates(), contains(issuing));
+    }
+
+    @Test
+    void revokedLists_areEmptyWhenNothingIsRevoked() {
+        assertThat(bean.getRevokedDocuments(), is(empty()));
+        assertThat(bean.getRevokedIssuingCertificates(), is(empty()));
+    }
+
+    @Test
+    void findDocument_showsTheDocumentWithoutAMessage() {
+        final var document = foundDocument(false);
+        given(revocationService.findDocument(organizationId, "ref-1")).willReturn(document);
+        bean.setReferenceNumber("ref-1");
+
+        bean.findDocument();
+
+        assertThat(bean.getFoundDocument(), is(sameInstance(document)));
+        assertThat(bean.isDocumentFound(), is(true));
+        assertThat(bean.isDocumentRevocable(), is(true));
+        assertThat(capturedMessages, is(empty()));
+    }
+
+    @Test
+    void findDocument_showsTheRefusalAndClearsTheEarlierResult() {
+        givenFound(foundDocument(false));
+        given(revocationService.findDocument(organizationId, "unknown"))
+                .willThrow(BusinessException.revocationDocumentNotFound("unknown"));
+        bean.setReferenceNumber("unknown");
+
+        bean.findDocument();
+
+        assertSingleMessage(FacesMessage.SEVERITY_ERROR, MessageCode.REVOCATION_DOCUMENT_NOT_FOUND.getValue());
+        assertThat(bean.isDocumentFound(), is(false));
+    }
+
+    @Test
+    void isDocumentRevocable_isFalseForARevokedDocument() {
+        givenFound(foundDocument(true));
+
+        assertThat(bean.isDocumentFound(), is(true));
+        assertThat(bean.isDocumentRevocable(), is(false));
+    }
+
+    @Test
+    void isDocumentRevocable_isFalseWithoutADocument() {
+        assertThat(bean.isDocumentRevocable(), is(false));
+    }
+
+    @Test
+    void revokeDocument_withoutAFoundDocument_doesNothing() {
+        bean.revokeDocument();
+
+        then(revocationService).should(never()).revokeDocument(any());
+        assertThat(capturedMessages, is(empty()));
+    }
+
+    @Test
+    void revokeDocument_sendsTheOwnerAndAddressAndShowsTheRevokedDocument() {
+        givenFound(foundDocument(false));
+        final var revoked = foundDocument(true);
+        given(revocationService.revokeDocument(any())).willReturn(revoked);
+        bean.setRevokeNote("Issued in error");
+
+        bean.revokeDocument();
+
+        then(revocationService).should().revokeDocument(documentRevocationCaptor.capture());
+        final var documentRevocation = documentRevocationCaptor.getValue();
+        assertThat(documentRevocation.getOrganizationId(), is(organizationId));
+        assertThat(documentRevocation.getReferenceNumber(), is("ref-1"));
+        assertThat(documentRevocation.getNote(), is("Issued in error"));
+        assertThat(documentRevocation.getActorId(), is(ownerId));
+        assertThat(documentRevocation.getActorRole(), is(Staff.Role.OWNER));
+        assertThat(documentRevocation.getIpAddress(), is("203.0.113.7"));
+        assertSingleMessage(FacesMessage.SEVERITY_INFO, "certificates.revoke.done");
+        assertThat(bean.getFoundDocument(), is(sameInstance(revoked)));
+        assertThat(bean.getRevokeNote(), is(nullValue()));
+        then(revocationService).should(times(3)).revokedCertificates(organizationId);
+    }
+
+    @Test
+    void revokeDocument_showsTheRefusalAndKeepsTheNote() {
+        givenFound(foundDocument(false));
+        given(revocationService.revokeDocument(any())).willThrow(BusinessException.revocationRefused(
+                MessageCode.REVOCATION_ALREADY_REVOKED, new IllegalStateException("revoked")));
+        bean.setRevokeNote("Issued in error");
+
+        bean.revokeDocument();
+
+        assertSingleMessage(FacesMessage.SEVERITY_ERROR, MessageCode.REVOCATION_ALREADY_REVOKED.getValue());
+        assertThat(bean.getRevokeNote(), is("Issued in error"));
+    }
+
+    @Test
+    void revokeDocument_showsTheGenericErrorOnAnUnexpectedFailure() {
+        givenFound(foundDocument(false));
+        given(revocationService.revokeDocument(any())).willThrow(new IllegalStateException("database down"));
+
+        bean.revokeDocument();
+
+        assertSingleMessage(FacesMessage.SEVERITY_ERROR, "signing.action.failed");
+    }
+
+    @Test
+    void revokeDocument_leavesTheAddressOutWhenTheRequestIsNotHttp() {
+        givenFound(foundDocument(false));
+        given(externalContext.getRequest()).willReturn(new Object());
+
+        bean.revokeDocument();
+
+        then(revocationService).should().revokeDocument(documentRevocationCaptor.capture());
+        assertThat(documentRevocationCaptor.getValue().getIpAddress(), is(nullValue()));
+    }
+
+    @Test
+    void clearDocument_resetsTheSearch() {
+        givenFound(foundDocument(false));
+        bean.setRevokeNote("note");
+
+        bean.clearDocument();
+
+        assertThat(bean.getReferenceNumber(), is(nullValue()));
+        assertThat(bean.getFoundDocument(), is(nullValue()));
+        assertThat(bean.getRevokeNote(), is(nullValue()));
+    }
+
+    @Test
+    void reportCompromise_withoutATime_asksForOneAndRevokesNothing() {
+        bean.reportCompromise();
+
+        assertSingleMessage(FacesMessage.SEVERITY_ERROR, "certificates.compromise.time.required");
+        then(revocationService).should(never()).reportCompromise(any());
+    }
+
+    @Test
+    void reportCompromise_readsTheTimeAsPhilippineTime() {
+        bean.setCompromisedSince(LocalDateTime.parse("2026-12-01T16:00"));
+        bean.setCompromiseNote("Laptop stolen");
+
+        bean.reportCompromise();
+
+        then(revocationService).should().reportCompromise(compromiseReportCaptor.capture());
+        final var compromiseReport = compromiseReportCaptor.getValue();
+        assertThat(compromiseReport.getCompromisedAt(), is(Instant.parse("2026-12-01T08:00:00Z")));
+        assertThat(compromiseReport.getOrganizationId(), is(organizationId));
+        assertThat(compromiseReport.getNote(), is("Laptop stolen"));
+        assertThat(compromiseReport.getActorId(), is(ownerId));
+        assertThat(compromiseReport.getActorRole(), is(Staff.Role.OWNER));
+        assertThat(compromiseReport.getIpAddress(), is("203.0.113.7"));
+        assertSingleMessage(FacesMessage.SEVERITY_INFO, "certificates.compromise.done");
+        assertThat(bean.getCompromisedSince(), is(nullValue()));
+        assertThat(bean.getCompromiseNote(), is(nullValue()));
+        then(certificateManagementService).should(times(2)).getStatus(organizationId);
+    }
+
+    @Test
+    void reportCompromise_showsTheRefusalAndKeepsTheInput() {
+        given(revocationService.reportCompromise(any())).willThrow(BusinessException.revocationRefused(
+                MessageCode.REVOCATION_INVALID_COMPROMISE_TIME, new IllegalStateException("future")));
+        bean.setCompromisedSince(LocalDateTime.parse("2099-01-01T00:00"));
+        bean.setCompromiseNote("note");
+
+        bean.reportCompromise();
+
+        assertSingleMessage(FacesMessage.SEVERITY_ERROR, MessageCode.REVOCATION_INVALID_COMPROMISE_TIME.getValue());
+        assertThat(bean.getCompromisedSince(), is(LocalDateTime.parse("2099-01-01T00:00")));
+        assertThat(bean.getCompromiseNote(), is("note"));
+    }
+
+    @Test
+    void reasonLabel_looksUpTheReasonKey() {
+        final var revoked = new RevokedCertificateView().setReason(RevocationReason.KEY_COMPROMISE);
+
+        assertThat(bean.reasonLabel(revoked), is("certificates.reason.key_compromise"));
+    }
+
+    @Test
+    void maxNoteLength_matchesTheService() {
+        assertThat(bean.getMaxNoteLength(), is(RevocationService.MAX_NOTE_LENGTH));
+    }
+
+    private void givenFound(RevocableDocumentView document) {
+        given(revocationService.findDocument(organizationId, "ref-1")).willReturn(document);
+        bean.setReferenceNumber("ref-1");
+        bean.findDocument();
+        capturedMessages.clear();
+    }
+
+    private static RevocableDocumentView foundDocument(boolean revoked) {
+        return new RevocableDocumentView("ref-1", "Barangay Clearance", "Juan", null, "Dela Cruz",
+                Instant.parse("2026-12-10T01:00:00Z"), UUID.randomUUID())
+                .setApproverName("Ana Reyes")
+                .setRevoked(revoked);
     }
 }

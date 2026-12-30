@@ -3,6 +3,7 @@
                 xmlns:f="jakarta.faces.core"
                 xmlns:p="http://primefaces.org/ui"
                 xmlns:ui="jakarta.faces.facelets"
+                xmlns:pt="jakarta.faces.passthrough"
                 template="/WEB-INF/templates/admin-layout.xhtml">
 
     <ui:define name="pageTitle">
@@ -15,7 +16,10 @@
 
     <ui:define name="content">
 
-        <p:messages globalOnly="true" showSummary="true" showDetail="false" closable="true"/>
+        <!-- Everything the owner's actions change; the dialogs below update it. -->
+        <h:panelGroup id="certificatesBody" layout="block">
+
+        <p:messages id="certificatesMessages" globalOnly="true" showSummary="true" showDetail="false" closable="true"/>
 
         <!-- == Signing chain == -->
         <p:card styleClass="certificates-card">
@@ -71,14 +75,255 @@
                                   styleClass="#{certificatesBean.isValid(certificate) ? 'certificates-status-ok' : 'certificates-status-bad'}"/>
                 </p:column>
             </p:dataTable>
+
+            <!-- Key compromise: revokes the issuing certificate above. -->
+            <h:panelGroup layout="block"
+                          styleClass="certificates-compromise"
+                          rendered="#{certificatesBean.setUp}">
+                <p class="certificates-text">
+                    #{i18n.get('certificates.compromise.intro', systemConfigBean.orgLabelLower)}
+                </p>
+                <p:commandButton id="btnOpenCompromise"
+                                 value="#{msg['certificates.compromise.button']}"
+                                 type="button"
+                                 onclick="PF('compromiseDialog').show()"
+                                 styleClass="certificates-danger-outline"/>
+            </h:panelGroup>
+
+            <!-- Issuing certificates revoked for key compromise. -->
+            <h:panelGroup layout="block"
+                          styleClass="certificates-compromise"
+                          rendered="#{not empty certificatesBean.revokedIssuingCertificates}">
+                <h3 class="certificates-subheading">#{msg['certificates.issuing.revoked.title']}</h3>
+                <ul class="certificates-revoked-issuing">
+                    <ui:repeat value="#{certificatesBean.revokedIssuingCertificates}" var="revokedIssuing">
+                        <li>
+                            #{msg['certificates.issuing.revoked.revoked']}
+                            <time datetime="#{revokedIssuing.revokedAt}" class="local-time">
+                                <h:outputText value="#{revokedIssuing.revokedAt}"/>
+                            </time>
+                            <h:panelGroup rendered="#{not empty revokedIssuing.compromisedAt}">
+                                · #{msg['certificates.issuing.revoked.since']}
+                                <time datetime="#{revokedIssuing.compromisedAt}" class="local-time">
+                                    <h:outputText value="#{revokedIssuing.compromisedAt}"/>
+                                </time>
+                            </h:panelGroup>
+                            <h:panelGroup rendered="#{not empty revokedIssuing.revokedBy}">
+                                · #{msg['certificates.issuing.revoked.by']} #{revokedIssuing.revokedBy}
+                            </h:panelGroup>
+                        </li>
+                    </ui:repeat>
+                </ul>
+            </h:panelGroup>
         </p:card>
 
-        <!-- == Revoke a document (filled in when documents are signed) == -->
+        <!-- == Revoke a document == -->
         <p:card styleClass="certificates-card">
             <f:facet name="title">#{msg['certificates.revoke.title']}</f:facet>
             <f:facet name="subtitle">#{msg['certificates.revoke.subtitle']}</f:facet>
-            <p class="certificates-text">#{msg['certificates.revoke.unavailable']}</p>
+
+            <p class="certificates-text">#{msg['certificates.revoke.leafNote']}</p>
+
+            <h:form id="findDocumentForm" styleClass="certificates-find">
+                <p:outputLabel for="referenceInput" value="#{msg['certificates.revoke.reference.label']}"/>
+                <div class="certificates-find-row">
+                    <p:inputText id="referenceInput"
+                                 value="#{certificatesBean.referenceNumber}"
+                                 styleClass="certificates-reference-input"
+                                 pt:autocomplete="off"
+                                 pt:spellcheck="false"
+                                 pt:placeholder="#{msg['certificates.revoke.reference.placeholder']}"/>
+                    <p:commandButton id="btnFindDocument"
+                                     value="#{msg['certificates.revoke.find']}"
+                                     action="#{certificatesBean.findDocument}"
+                                     process="@form"
+                                     update=":certificatesBody :revokeDialogForm"
+                                     icon="pi pi-search"
+                                     styleClass="btn-template-primary"/>
+                </div>
+            </h:form>
+
+            <h:panelGroup id="foundDocument"
+                          layout="block"
+                          styleClass="certificates-document"
+                          rendered="#{certificatesBean.documentFound}">
+                <dl class="certificates-document-details">
+                    <div>
+                        <dt>#{msg['certificates.revoke.document']}</dt>
+                        <dd>#{certificatesBean.foundDocument.documentName}</dd>
+                    </div>
+                    <div>
+                        <dt>#{msg['certificates.revoke.reference.label']}</dt>
+                        <dd><code class="certificates-serial">#{certificatesBean.foundDocument.referenceNumber}</code></dd>
+                    </div>
+                    <div>
+                        <dt>#{msg['certificates.revoke.holder']}</dt>
+                        <dd>#{certificatesBean.foundDocument.holderName}</dd>
+                    </div>
+                    <div>
+                        <dt>#{msg['certificates.revoke.issued']}</dt>
+                        <dd>
+                            <time datetime="#{certificatesBean.foundDocument.issuedAt}" class="local-time">
+                                <h:outputText value="#{certificatesBean.foundDocument.issuedAt}"/>
+                            </time>
+                        </dd>
+                    </div>
+                    <div>
+                        <dt>#{msg['certificates.revoke.approver']}</dt>
+                        <dd>#{empty certificatesBean.foundDocument.approverName ? msg['certificates.revoked.unknown'] : certificatesBean.foundDocument.approverName}</dd>
+                    </div>
+                    <div>
+                        <dt>#{msg['certificates.column.status']}</dt>
+                        <dd>
+                            <h:outputText value="#{msg['certificates.status.valid']}"
+                                          styleClass="certificates-status-ok"
+                                          rendered="#{not certificatesBean.foundDocument.revoked}"/>
+                            <h:panelGroup rendered="#{certificatesBean.foundDocument.revoked}">
+                                <span class="certificates-status-bad">#{msg['certificates.status.revoked']}</span>
+                                <time datetime="#{certificatesBean.foundDocument.revokedAt}" class="local-time">
+                                    <h:outputText value="#{certificatesBean.foundDocument.revokedAt}"/>
+                                </time>
+                            </h:panelGroup>
+                        </dd>
+                    </div>
+                </dl>
+                <h:form id="foundDocumentForm" styleClass="certificates-document-actions">
+                    <p:commandButton id="btnOpenRevoke"
+                                     value="#{msg['certificates.revoke.button']}"
+                                     type="button"
+                                     onclick="PF('revokeDialog').show()"
+                                     rendered="#{certificatesBean.documentRevocable}"
+                                     styleClass="certificates-danger"/>
+                    <p:commandButton id="btnClearDocument"
+                                     value="#{msg['certificates.revoke.clear']}"
+                                     action="#{certificatesBean.clearDocument}"
+                                     process="@this"
+                                     update=":certificatesBody"
+                                     styleClass="ui-button-flat"/>
+                </h:form>
+            </h:panelGroup>
         </p:card>
+
+        <!-- == Revoked documents == -->
+        <p:card styleClass="certificates-card">
+            <f:facet name="title">#{msg['certificates.revoked.title']}</f:facet>
+            <f:facet name="subtitle">#{msg['certificates.revoked.subtitle']}</f:facet>
+
+            <ui:fragment rendered="#{empty certificatesBean.revokedDocuments}">
+                <p class="certificates-text">#{msg['certificates.revoked.empty']}</p>
+            </ui:fragment>
+
+            <p:dataTable id="revokedTable"
+                         value="#{certificatesBean.revokedDocuments}"
+                         var="revokedDocument"
+                         rendered="#{not empty certificatesBean.revokedDocuments}">
+                <p:column headerText="#{msg['certificates.revoke.reference.label']}">
+                    <code class="certificates-serial">#{revokedDocument.documentReference}</code>
+                </p:column>
+                <p:column headerText="#{msg['certificates.revoked.column.reason']}">
+                    <h:outputText value="#{certificatesBean.reasonLabel(revokedDocument)}"/>
+                </p:column>
+                <p:column headerText="#{msg['certificates.revoked.column.revoked']}">
+                    <time datetime="#{revokedDocument.revokedAt}" class="local-time">
+                        <h:outputText value="#{revokedDocument.revokedAt}"/>
+                    </time>
+                </p:column>
+                <p:column headerText="#{msg['certificates.revoked.column.by']}">
+                    <h:outputText value="#{empty revokedDocument.revokedBy ? msg['certificates.revoked.unknown'] : revokedDocument.revokedBy}"/>
+                </p:column>
+            </p:dataTable>
+        </p:card>
+
+        </h:panelGroup>
+
+        <!-- == Confirm: revoke the found document == -->
+        <h:form id="revokeDialogForm">
+            <p:dialog widgetVar="revokeDialog"
+                      header="#{msg['certificates.revoke.dialog.header']}"
+                      modal="true"
+                      resizable="false"
+                      responsive="true"
+                      styleClass="certificates-dialog">
+                <p class="certificates-text">#{msg['certificates.revoke.dialog.message']}</p>
+                <p class="certificates-dialog-reason">
+                    <span>#{msg['certificates.revoked.column.reason']}</span>
+                    #{msg['certificates.reason.privilege_withdrawn']}
+                </p>
+                <ui:fragment rendered="#{certificatesBean.documentFound}">
+                    <p class="certificates-dialog-reason">
+                        <span>#{msg['certificates.revoke.reference.label']}</span>
+                        <code class="certificates-serial">#{certificatesBean.foundDocument.referenceNumber}</code>
+                    </p>
+                </ui:fragment>
+                <p:outputLabel for="revokeNote" value="#{msg['certificates.note.label']}"/>
+                <p:inputTextarea id="revokeNote"
+                                 value="#{certificatesBean.revokeNote}"
+                                 rows="3"
+                                 maxlength="#{certificatesBean.maxNoteLength}"
+                                 counter="revokeNoteCounter"
+                                 counterTemplate="#{msg['certificates.note.counter']}"
+                                 autoResize="false"
+                                 styleClass="certificates-note"
+                                 pt:placeholder="#{msg['certificates.note.placeholder']}"/>
+                <h:outputText id="revokeNoteCounter" styleClass="certificates-note-counter"/>
+                <f:facet name="footer">
+                    <p:commandButton id="btnConfirmRevoke"
+                                     value="#{msg['certificates.revoke.confirm']}"
+                                     action="#{certificatesBean.revokeDocument}"
+                                     process="@form"
+                                     update=":certificatesBody :revokeDialogForm"
+                                     oncomplete="PF('revokeDialog').hide()"
+                                     styleClass="certificates-danger"/>
+                    <p:commandButton value="#{msg['common.cancel']}"
+                                     type="button"
+                                     onclick="PF('revokeDialog').hide()"
+                                     styleClass="ui-button-flat"/>
+                </f:facet>
+            </p:dialog>
+        </h:form>
+
+        <!-- == Confirm: report the signing key compromised == -->
+        <h:form id="compromiseDialogForm">
+            <p:dialog widgetVar="compromiseDialog"
+                      header="#{msg['certificates.compromise.dialog.header']}"
+                      modal="true"
+                      resizable="false"
+                      responsive="true"
+                      styleClass="certificates-dialog">
+                <p class="certificates-text">#{msg['certificates.compromise.dialog.message']}</p>
+                <p:outputLabel for="compromisedSince" value="#{msg['certificates.compromise.since.label']}"/>
+                <p:datePicker id="compromisedSince"
+                              value="#{certificatesBean.compromisedSince}"
+                              showTime="true"
+                              showSeconds="true"
+                              pattern="yyyy-MM-dd HH:mm:ss"
+                              styleClass="certificates-date"/>
+                <p:outputLabel for="compromiseNote" value="#{msg['certificates.note.label']}"/>
+                <p:inputTextarea id="compromiseNote"
+                                 value="#{certificatesBean.compromiseNote}"
+                                 rows="3"
+                                 maxlength="#{certificatesBean.maxNoteLength}"
+                                 counter="compromiseNoteCounter"
+                                 counterTemplate="#{msg['certificates.note.counter']}"
+                                 autoResize="false"
+                                 styleClass="certificates-note"
+                                 pt:placeholder="#{msg['certificates.note.placeholder']}"/>
+                <h:outputText id="compromiseNoteCounter" styleClass="certificates-note-counter"/>
+                <f:facet name="footer">
+                    <p:commandButton id="btnConfirmCompromise"
+                                     value="#{msg['certificates.compromise.confirm']}"
+                                     action="#{certificatesBean.reportCompromise}"
+                                     process="@form"
+                                     update=":certificatesBody :compromiseDialogForm"
+                                     oncomplete="PF('compromiseDialog').hide()"
+                                     styleClass="certificates-danger"/>
+                    <p:commandButton value="#{msg['common.cancel']}"
+                                     type="button"
+                                     onclick="PF('compromiseDialog').hide()"
+                                     styleClass="ui-button-flat"/>
+                </f:facet>
+            </p:dialog>
+        </h:form>
 
     </ui:define>
 

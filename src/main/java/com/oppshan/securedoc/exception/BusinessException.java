@@ -137,6 +137,47 @@ public class BusinessException extends RuntimeException {
         return new BusinessException(messageCode, cause);
     }
 
+    // -- Revocation ----------------------------------------------
+
+    public static BusinessException revocationReferenceRequired() {
+        return new BusinessException(MessageCode.REVOCATION_REFERENCE_REQUIRED);
+    }
+
+    /**
+     * No document with that reference in the owner's organization.
+     */
+    public static BusinessException revocationDocumentNotFound(Object referenceNumber) {
+        return new BusinessException(MessageCode.REVOCATION_DOCUMENT_NOT_FOUND, referenceNumber);
+    }
+
+    /**
+     * The document was issued before signing existed, so it has no leaf to
+     * revoke.
+     */
+    public static BusinessException revocationDocumentUnsigned(Object referenceNumber) {
+        return new BusinessException(MessageCode.REVOCATION_DOCUMENT_UNSIGNED, referenceNumber);
+    }
+
+    /**
+     * The organization has no usable signing certificate to report
+     * compromised.
+     */
+    public static BusinessException revocationNotSetUp() {
+        return new BusinessException(MessageCode.REVOCATION_NOT_SET_UP);
+    }
+
+    public static BusinessException revocationNoteTooLong(int maxLength) {
+        return new BusinessException(MessageCode.REVOCATION_NOTE_TOO_LONG, maxLength);
+    }
+
+    /**
+     * A refusal from the pki module, mapped to one of the
+     * {@code REVOCATION_*} codes.
+     */
+    public static BusinessException revocationRefused(MessageCode messageCode, Throwable cause) {
+        return new BusinessException(messageCode, cause);
+    }
+
     // -- Document issuance ---------------------------------------
 
     /**

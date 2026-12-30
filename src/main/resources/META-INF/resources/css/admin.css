@@ -1082,10 +1082,9 @@ body .ui-dialog.ui-confirm-dialog .ui-dialog-content>span {
     line-height: 1.6;
     color: var(--tx-2);
     margin: 0 0 14px;
-    max-width: 70ch;
 }
 
-/* Pending signing request: send it to SecureDoc, then install the result */
+/* Signing chain table */
 .certificates-subject {
     overflow-wrap: anywhere;
 }
@@ -1105,4 +1104,156 @@ body .ui-dialog.ui-confirm-dialog .ui-dialog-content>span {
 .certificates-status-bad {
     color: var(--red);
     font-weight: 600;
+}
+
+/* Revocation: destructive buttons in red, outlined where they only open a dialog */
+.certificates-danger,
+.certificates-danger.ui-button {
+    background: var(--red) !important;
+    color: var(--white) !important;
+    border: none !important;
+    padding: 10px 18px !important;
+    font-weight: 500 !important;
+}
+
+.certificates-danger:enabled:hover,
+.certificates-danger.ui-state-hover {
+    background: #A93226 !important;
+}
+
+.certificates-danger-outline,
+.certificates-danger-outline.ui-button {
+    background: var(--white) !important;
+    color: var(--red) !important;
+    border: 1px solid var(--red-bdr) !important;
+    padding: 9px 17px !important;
+    font-weight: 500 !important;
+}
+
+.certificates-danger-outline:enabled:hover,
+.certificates-danger-outline.ui-state-hover {
+    background: var(--red-tint) !important;
+}
+
+.certificates-compromise {
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 0.5px solid var(--border);
+}
+
+.certificates-find label {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--tx-2);
+    margin-bottom: 6px;
+}
+
+.certificates-find-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+}
+
+.certificates-reference-input.ui-inputtext {
+    flex: 1 1 320px;
+    max-width: 440px;
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 13px;
+}
+
+.certificates-document {
+    margin-top: 18px;
+    padding: 16px 18px;
+    border: 0.5px solid var(--border);
+    border-radius: var(--r);
+    background: var(--blue-tint);
+}
+
+.certificates-document-details {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 12px 24px;
+    margin: 0 0 14px;
+}
+
+.certificates-document-details dt {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--tx-2);
+    margin-bottom: 2px;
+}
+
+.certificates-document-details dd {
+    margin: 0;
+    font-size: 13px;
+    color: var(--tx-1);
+    overflow-wrap: anywhere;
+}
+
+.certificates-document-details dd time {
+    margin-left: 6px;
+}
+
+.certificates-document-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.certificates-dialog.ui-dialog {
+    max-width: 520px;
+    width: calc(100vw - 32px);
+}
+
+.certificates-dialog label {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--tx-2);
+    margin: 14px 0 6px;
+}
+
+.certificates-dialog-reason {
+    font-size: 13px;
+    color: var(--tx-1);
+    margin: 0 0 6px;
+}
+
+.certificates-dialog-reason span {
+    font-weight: 600;
+    margin-right: 6px;
+}
+
+.certificates-note.ui-inputtextarea,
+.certificates-date,
+.certificates-date input {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.certificates-note-counter {
+    display: block;
+    font-size: 11px;
+    color: var(--tx-2);
+    text-align: right;
+    margin-top: 4px;
+}
+
+.certificates-subheading {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--tx-1);
+    margin: 0 0 8px;
+}
+
+.certificates-revoked-issuing {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--tx-2);
 }
