@@ -34,6 +34,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 
 @ExtendWith(MockitoExtension.class)
@@ -267,6 +268,46 @@ class KeyVaultTest {
             given(symmetricKeyRepository.findById(symmetricKey.getId())).willReturn(Optional.of(symmetricKey));
             given(asymmetricKeyRepository.findById(certificateId)).willReturn(Optional.of(asymmetricKey));
             return asymmetricKey;
+        }
+    }
+
+    @Nested
+    class DestroyPrivateKey {
+
+        @Test
+        void destroyPrivateKey_deletesThePrivateKeyThenItsSymmetricKey() {
+            final var symmetricKeyId = UUID.randomUUID();
+            given(asymmetricKeyRepository.findById(certificateId)).willReturn(Optional.of(new AsymmetricKey()
+                    .setCertificateId(certificateId)
+                    .setSymmetricKeyId(symmetricKeyId)));
+
+            final var destroyed = vault(masterKey).destroyPrivateKey(certificateId);
+
+            assertThat(destroyed, is(true));
+            final var order = inOrder(asymmetricKeyRepository, symmetricKeyRepository);
+            order.verify(asymmetricKeyRepository).deleteByCertificateId(certificateId);
+            order.verify(symmetricKeyRepository).deleteKey(symmetricKeyId);
+        }
+
+        @Test
+        void destroyPrivateKey_needsNoMasterKey() {
+            given(asymmetricKeyRepository.findById(certificateId)).willReturn(Optional.of(new AsymmetricKey()
+                    .setCertificateId(certificateId)
+                    .setSymmetricKeyId(UUID.randomUUID())));
+            final var vault = new KeyVault(symmetricKeyRepository, asymmetricKeyRepository, Optional.empty(), 1);
+
+            assertThat(vault.destroyPrivateKey(certificateId), is(true));
+        }
+
+        @Test
+        void destroyPrivateKey_whenNoneIsStored_deletesNothing() {
+            given(asymmetricKeyRepository.findById(certificateId)).willReturn(Optional.empty());
+
+            final var destroyed = vault(masterKey).destroyPrivateKey(certificateId);
+
+            assertThat(destroyed, is(false));
+            then(asymmetricKeyRepository).should(never()).deleteByCertificateId(any());
+            then(symmetricKeyRepository).should(never()).deleteKey(any());
         }
     }
 

@@ -1,6 +1,5 @@
 package com.oppshan.securedoc.pki.internal;
 
-import com.oppshan.securedoc.pki.api.CertificateStatus;
 import com.oppshan.securedoc.pki.api.CertificateType;
 import com.oppshan.securedoc.pki.api.DocumentSigner;
 import com.oppshan.securedoc.pki.api.PkiException;
@@ -59,8 +58,7 @@ public class LocalDocumentSigner implements DocumentSigner {
                 signRequest.documentReference(), signRequest.organizationId());
         requireSha256Digest(signRequest.sha256Digest());
         requireMasterKey();
-        final var intermediate = requireIntermediate(signRequest.organizationId());
-        requireValidAt(intermediate, signRequest);
+        final var intermediate = requireUsableIntermediate(signRequest);
         final var issuerCertificate = requireIssuerCertificate(intermediate);
         final var intermediateKey = openIntermediateKey(intermediate);
         final var intermediateCertificate = PemEncoding.decodeCertificate(intermediate.getCertificatePem());
@@ -92,20 +90,19 @@ public class LocalDocumentSigner implements DocumentSigner {
         }
     }
 
-    private Certificate requireIntermediate(UUID organizationId) {
+    /**
+     * The newest intermediate that can sign at the signing time. Without one
+     * (none set up, or each expired, not yet valid, retired or revoked) the
+     * owner has to set signing up, so it's {@code NOT_SET_UP}.
+     */
+    private Certificate requireUsableIntermediate(SignRequest signRequest) {
+        final var organizationId = signRequest.organizationId();
         return certificateRepository
                 .listActiveByOrganizationIdAndType(organizationId, CertificateType.INTERMEDIATE).stream()
+                .filter(certificate -> certificate.isUsableAt(signRequest.signedAt()))
                 .findFirst()
                 .orElseThrow(() -> new PkiException(PkiException.Code.NOT_SET_UP,
-                        "Organization " + organizationId + " has no active intermediate"));
-    }
-
-    private static void requireValidAt(Certificate intermediate, SignRequest signRequest) {
-        final var status = intermediate.statusAt(signRequest.signedAt());
-        if (status != CertificateStatus.VALID) {
-            throw new PkiException(PkiException.Code.INTERMEDIATE_UNUSABLE,
-                    "Intermediate " + intermediate.getId() + " is " + status + " at " + signRequest.signedAt());
-        }
+                        "Organization " + organizationId + " has no intermediate usable at " + signRequest.signedAt()));
     }
 
     private PrivateKey openIntermediateKey(Certificate intermediate) {

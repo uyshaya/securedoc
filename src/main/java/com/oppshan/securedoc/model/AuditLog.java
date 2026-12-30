@@ -48,6 +48,18 @@ public class AuditLog implements Serializable {
      */
     public static final String ACTION_CERTIFICATE_REVOKED = "CERTIFICATE_REVOKED";
 
+    /**
+     * The renewal job replaced an organization's intermediate before it
+     * expired; the entity is the new intermediate.
+     */
+    public static final String ACTION_CERTIFICATE_RENEWED = "CERTIFICATE_RENEWED";
+
+    /**
+     * The renewal job deleted an expired intermediate's private key; the
+     * entity is that intermediate, whose certificate is kept.
+     */
+    public static final String ACTION_CERTIFICATE_KEY_DESTROYED = "CERTIFICATE_KEY_DESTROYED";
+
     public static final String ENTITY_TYPE_CERTIFICATE = "certificate";
 
     @Serial

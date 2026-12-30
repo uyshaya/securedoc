@@ -1,7 +1,9 @@
 package com.oppshan.securedoc.pki.internal;
 
+import com.oppshan.securedoc.pki.api.CertificateRenewal;
 import com.oppshan.securedoc.pki.api.CertificateStatus;
 import com.oppshan.securedoc.pki.api.CertificateType;
+import com.oppshan.securedoc.pki.api.KeyDestruction;
 import com.oppshan.securedoc.pki.api.PkiException;
 import com.oppshan.securedoc.pki.api.Revocation;
 import com.oppshan.securedoc.pki.api.RevocationReason;
@@ -72,6 +74,9 @@ class LocalPkiAdministrationRulesTest {
     @Mock
     private KeyVault keyVault;
 
+    @Mock
+    private IntermediateLifecycle intermediateLifecycle;
+
     @Captor
     private ArgumentCaptor<Certificate> insertedCertificateCaptor;
 
@@ -80,8 +85,10 @@ class LocalPkiAdministrationRulesTest {
 
     @BeforeEach
     void setUpAdministration() {
-        administration = new LocalPkiAdministration(certificateRepository, platformRoot, certificateAuthority,
-                crlDistributionPoints, keyVault, Logger.getLogger(LocalPkiAdministrationRulesTest.class));
+        final var intermediateIssuer = new IntermediateIssuer(certificateRepository, certificateAuthority,
+                crlDistributionPoints, keyVault);
+        administration = new LocalPkiAdministration(certificateRepository, platformRoot, intermediateIssuer,
+                intermediateLifecycle, keyVault, Logger.getLogger(LocalPkiAdministrationRulesTest.class));
         organizationId = UUID.randomUUID();
         given(certificateRepository.listActiveByOrganizationIdAndType(organizationId, CertificateType.INTERMEDIATE))
                 .willReturn(List.of());
@@ -269,7 +276,7 @@ class LocalPkiAdministrationRulesTest {
 
             final var inserted = insertedIntermediate();
             assertThat(inserted.getNotAfter(), is(inserted.getNotBefore().atZone(ZoneOffset.UTC)
-                    .plusYears(LocalPkiAdministration.INTERMEDIATE_VALIDITY_YEARS).toInstant()));
+                    .plusYears(IntermediateIssuer.VALIDITY_YEARS).toInstant()));
         }
 
         @Test
@@ -518,6 +525,119 @@ class LocalPkiAdministrationRulesTest {
             given(certificateRepository.listRevokedByOrganizationId(organizationId)).willReturn(List.of());
 
             assertThat(administration.revokedCertificates(organizationId), is(empty()));
+        }
+    }
+
+    @Nested
+    class RenewalRules {
+
+        private final Instant now = Instant.parse("2030-11-02T08:15:30.750Z");
+        private final Instant wholeSecond = Instant.parse("2030-11-02T08:15:30Z");
+
+        @BeforeEach
+        void givenMasterKey() {
+            given(keyVault.isConfigured()).willReturn(true);
+        }
+
+        @Test
+        void renewDueIntermediates_renewsEachDueOneAtTheWholeSecond() {
+            final var firstId = UUID.randomUUID();
+            final var secondId = UUID.randomUUID();
+            final var firstRenewal = renewal();
+            final var secondRenewal = renewal();
+            given(intermediateLifecycle.listDueIntermediateIds(wholeSecond)).willReturn(List.of(firstId, secondId));
+            given(intermediateLifecycle.renew(firstId, wholeSecond)).willReturn(Optional.of(firstRenewal));
+            given(intermediateLifecycle.renew(secondId, wholeSecond)).willReturn(Optional.of(secondRenewal));
+
+            assertThat(administration.renewDueIntermediates(now), contains(firstRenewal, secondRenewal));
+        }
+
+        @Test
+        void renewDueIntermediates_carriesOnPastOneThatFails() {
+            final var failingId = UUID.randomUUID();
+            final var nextId = UUID.randomUUID();
+            final var nextRenewal = renewal();
+            given(intermediateLifecycle.listDueIntermediateIds(wholeSecond)).willReturn(List.of(failingId, nextId));
+            given(intermediateLifecycle.renew(failingId, wholeSecond))
+                    .willThrow(new IllegalStateException("database hiccup"));
+            given(intermediateLifecycle.renew(nextId, wholeSecond)).willReturn(Optional.of(nextRenewal));
+
+            assertThat(administration.renewDueIntermediates(now), contains(nextRenewal));
+        }
+
+        @Test
+        void renewDueIntermediates_leavesOutOnesThatWereSkipped() {
+            final var skippedId = UUID.randomUUID();
+            given(intermediateLifecycle.listDueIntermediateIds(wholeSecond)).willReturn(List.of(skippedId));
+            given(intermediateLifecycle.renew(skippedId, wholeSecond)).willReturn(Optional.empty());
+
+            assertThat(administration.renewDueIntermediates(now), is(empty()));
+        }
+
+        @Test
+        void renewDueIntermediates_withoutMasterKey_renewsNothing() {
+            given(keyVault.isConfigured()).willReturn(false);
+
+            assertThat(administration.renewDueIntermediates(now), is(empty()));
+            then(intermediateLifecycle).should(never()).listDueIntermediateIds(any());
+            then(intermediateLifecycle).should(never()).renew(any(), any());
+        }
+
+        @Test
+        void destroyExpiredKeys_deletesEachAndCarriesOnPastOneThatFails() {
+            final var failingId = UUID.randomUUID();
+            final var nextId = UUID.randomUUID();
+            final var destruction = new KeyDestruction(organizationId, nextId, now.minusSeconds(1));
+            given(intermediateLifecycle.listExpiredKeyHolderIds(now)).willReturn(List.of(failingId, nextId));
+            given(intermediateLifecycle.destroyKey(failingId, now))
+                    .willThrow(new IllegalStateException("database hiccup"));
+            given(intermediateLifecycle.destroyKey(nextId, now)).willReturn(Optional.of(destruction));
+
+            assertThat(administration.destroyExpiredKeys(now), contains(destruction));
+        }
+
+        @Test
+        void destroyExpiredKeys_needsNoMasterKey() {
+            given(keyVault.isConfigured()).willReturn(false);
+            final var expiredId = UUID.randomUUID();
+            final var destruction = new KeyDestruction(organizationId, expiredId, now.minusSeconds(1));
+            given(intermediateLifecycle.listExpiredKeyHolderIds(now)).willReturn(List.of(expiredId));
+            given(intermediateLifecycle.destroyKey(expiredId, now)).willReturn(Optional.of(destruction));
+
+            assertThat(administration.destroyExpiredKeys(now), contains(destruction));
+        }
+
+        @Test
+        void destroyExpiredKeys_withNothingExpired_deletesNothing() {
+            given(intermediateLifecycle.listExpiredKeyHolderIds(now)).willReturn(List.of());
+
+            assertThat(administration.destroyExpiredKeys(now), is(empty()));
+            then(intermediateLifecycle).should(never()).destroyKey(any(), any());
+        }
+
+        @Test
+        void intermediates_listsEveryIntermediateNewestFirstWithItsState() {
+            final var current = intermediateRow(daysFromNow(-1), daysFromNow(365));
+            final var retiredAt = daysFromNow(-1);
+            final var retired = intermediateRow(daysFromNow(-1800), daysFromNow(30))
+                    .setActive(false)
+                    .setRetiredAt(retiredAt);
+            given(certificateRepository.listByOrganizationIdAndType(organizationId, CertificateType.INTERMEDIATE))
+                    .willReturn(List.of(current, retired));
+
+            final var intermediates = administration.intermediates(organizationId);
+
+            assertThat(intermediates.stream().map(summary -> summary.id()).toList(),
+                    contains(current.getId(), retired.getId()));
+            assertThat(intermediates.get(0).status(), is(CertificateStatus.VALID));
+            assertThat(intermediates.get(1).status(), is(CertificateStatus.RETIRED));
+            assertThat(intermediates.get(1).retiredAt(), is(retiredAt));
+        }
+
+        private CertificateRenewal renewal() {
+            final var retired = intermediateRow(daysFromNow(-1800), daysFromNow(60)).toSummary(Instant.now());
+            final var issued = intermediateRow(daysFromNow(0), daysFromNow(1800)).toSummary(Instant.now());
+            return new CertificateRenewal(organizationId, retired, issued);
         }
     }
 

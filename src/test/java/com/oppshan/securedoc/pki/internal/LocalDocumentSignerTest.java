@@ -30,6 +30,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.cert.X509Certificate;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -225,22 +226,58 @@ class LocalDocumentSignerTest {
         }
 
         @Test
-        void sign_oneSecondAfterIntermediateExpires_refusesAsUnusable() {
+        void sign_oneSecondAfterIntermediateExpires_refusesAsNotSetUp() {
             final var request = signRequest(INTERMEDIATE_NOT_AFTER.plusSeconds(1));
 
             final var exception = assertThrows(PkiException.class, () -> signer.sign(request));
 
-            assertThat(exception.getCode(), is(PkiException.Code.INTERMEDIATE_UNUSABLE));
+            assertThat(exception.getCode(), is(PkiException.Code.NOT_SET_UP));
             assertNothingSignedOrWritten();
         }
 
         @Test
-        void sign_oneSecondBeforeIntermediateIsValid_refusesAsUnusable() {
+        void sign_oneSecondBeforeIntermediateIsValid_refusesAsNotSetUp() {
             final var request = signRequest(INTERMEDIATE_NOT_BEFORE.minusSeconds(1));
 
             final var exception = assertThrows(PkiException.class, () -> signer.sign(request));
 
-            assertThat(exception.getCode(), is(PkiException.Code.INTERMEDIATE_UNUSABLE));
+            assertThat(exception.getCode(), is(PkiException.Code.NOT_SET_UP));
+            assertNothingSignedOrWritten();
+        }
+
+        @Test
+        void sign_skipsANewerIntermediateThatIsNotYetValid() {
+            final var newer = intermediateRow(certificateAuthority.generateKeyPair(),
+                    SIGNED_AT.plusSeconds(1), INTERMEDIATE_NOT_AFTER.plus(365, ChronoUnit.DAYS));
+            given(certificateRepository.listActiveByOrganizationIdAndType(organizationId,
+                    CertificateType.INTERMEDIATE)).willReturn(List.of(newer, intermediate));
+
+            signer.sign(signRequest(SIGNED_AT));
+
+            assertThat(insertedLeaf().getIssuerCertificateId(), is(intermediate.getId()));
+        }
+
+        @Test
+        void sign_usesTheNewIntermediateOnceTheOldOneHasExpired() {
+            final var successorKeyPair = certificateAuthority.generateKeyPair();
+            final var successor = intermediateRow(successorKeyPair, INTERMEDIATE_NOT_AFTER.minus(60, ChronoUnit.DAYS),
+                    INTERMEDIATE_NOT_AFTER.plus(5 * 365, ChronoUnit.DAYS));
+            given(certificateRepository.listActiveByOrganizationIdAndType(organizationId,
+                    CertificateType.INTERMEDIATE)).willReturn(List.of(successor, intermediate));
+            given(keyVault.loadPrivateKey(successor.getId())).willReturn(successorKeyPair.getPrivate());
+
+            signer.sign(signRequest(INTERMEDIATE_NOT_AFTER.plusSeconds(1)));
+
+            assertThat(insertedLeaf().getIssuerCertificateId(), is(successor.getId()));
+        }
+
+        @Test
+        void sign_withARetiredIntermediateOnly_refusesAsNotSetUp() {
+            intermediate.setActive(false).setRetiredAt(SIGNED_AT.minusSeconds(1));
+
+            final var exception = assertThrows(PkiException.class, () -> signer.sign(signRequest(SIGNED_AT)));
+
+            assertThat(exception.getCode(), is(PkiException.Code.NOT_SET_UP));
             assertNothingSignedOrWritten();
         }
 
@@ -294,12 +331,16 @@ class LocalDocumentSignerTest {
     }
 
     private Certificate intermediateRow(KeyPair keyPair) {
+        return intermediateRow(keyPair, INTERMEDIATE_NOT_BEFORE, INTERMEDIATE_NOT_AFTER);
+    }
+
+    private Certificate intermediateRow(KeyPair keyPair, Instant notBefore, Instant notAfter) {
         final var rootCertificate = PemEncoding.decodeCertificate(root.getCertificatePem());
         final var certificate = certificateAuthority.issueIntermediate(keyPair.getPublic(),
                 SubjectNames.intermediate(ORGANIZATION_NAME, 2026), rootKeyPair.getPrivate(), rootCertificate,
-                INTERMEDIATE_NOT_BEFORE, INTERMEDIATE_NOT_AFTER, crlDistributionPoints.forIssuer(UUID.randomUUID()));
+                notBefore, notAfter, crlDistributionPoints.forIssuer(UUID.randomUUID()));
         return Certificate.issued(organizationId, CertificateType.INTERMEDIATE, certificate, root.getId(),
-                INTERMEDIATE_NOT_BEFORE).setId(UUID.randomUUID());
+                notBefore).setId(UUID.randomUUID());
     }
 
     private Certificate insertedLeaf() {

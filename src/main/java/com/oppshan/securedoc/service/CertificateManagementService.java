@@ -14,6 +14,7 @@ import jakarta.transaction.Transactional;
 import jakarta.validation.constraints.NotNull;
 import org.jboss.logging.Logger;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -42,6 +43,14 @@ public class CertificateManagementService {
     public PkiStatus getStatus(@NotNull UUID organizationId) {
         logger.tracef("Reading signing status of organization %s", organizationId);
         return pkiAdministration.status(organizationId);
+    }
+
+    /**
+     * Every signing certificate the organization has had, newest first.
+     */
+    public List<CertificateSummary> getIntermediates(@NotNull UUID organizationId) {
+        logger.tracef("Reading the signing certificates of organization %s", organizationId);
+        return pkiAdministration.intermediates(organizationId);
     }
 
     /**

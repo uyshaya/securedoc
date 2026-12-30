@@ -17,12 +17,11 @@ public interface DocumentSigner {
      * @throws PkiException             {@code ROOT_NOT_CONFIGURED} when this
      *                                  server has no master key,
      *                                  {@code NOT_SET_UP} when the
-     *                                  organization has no active
-     *                                  intermediate, or
-     *                                  {@code INTERMEDIATE_UNUSABLE} when it
-     *                                  isn't valid at the signing time, its
-     *                                  key doesn't open or its issuer's
-     *                                  certificate is missing
+     *                                  organization has no intermediate
+     *                                  usable at the signing time, or
+     *                                  {@code INTERMEDIATE_UNUSABLE} when
+     *                                  its key doesn't open or its
+     *                                  issuer's certificate is missing
      * @throws IllegalArgumentException when the digest isn't 32 bytes
      */
     SignatureResult sign(SignRequest signRequest);

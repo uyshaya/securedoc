@@ -22,18 +22,21 @@ public class PkiException extends RuntimeException {
         ROOT_NOT_CONFIGURED,
 
         /**
-         * The organization has no active intermediate yet.
+         * The organization has no usable intermediate: none set up yet, or
+         * each one expired, not yet valid, retired or revoked. The owner
+         * sets signing up again.
          */
         NOT_SET_UP,
 
         /**
-         * The organization already has an active intermediate.
+         * The organization already has a usable intermediate.
          */
         ALREADY_SET_UP,
 
         /**
-         * The intermediate exists but can't sign: expired, revoked or its
-         * key is unreadable.
+         * The intermediate is usable but signing with it failed: its key
+         * doesn't open or its issuer's certificate is missing. Nothing the
+         * owner can fix.
          */
         INTERMEDIATE_UNUSABLE,
 

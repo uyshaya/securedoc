@@ -21,6 +21,8 @@ import java.util.UUID;
  * @param approverName      for a leaf, the approving official it names;
  *                          null otherwise
  * @param revocation        its revocation, or null while it isn't revoked
+ * @param retiredAt         when a renewal retired it, or null while it is
+ *                          active
  */
 public record CertificateSummary(UUID id,
                                  CertificateType type,
@@ -31,10 +33,28 @@ public record CertificateSummary(UUID id,
                                  CertificateStatus status,
                                  @Nullable String documentReference,
                                  @Nullable String approverName,
-                                 @Nullable Revocation revocation) implements Serializable {
+                                 @Nullable Revocation revocation,
+                                 @Nullable Instant retiredAt) implements Serializable {
 
     /**
-     * A CA certificate's summary: no document, not revoked.
+     * A summary of a certificate that hasn't been retired.
+     */
+    public CertificateSummary(UUID id,
+                              CertificateType type,
+                              String subject,
+                              String serialNumber,
+                              Instant notBefore,
+                              Instant notAfter,
+                              CertificateStatus status,
+                              @Nullable String documentReference,
+                              @Nullable String approverName,
+                              @Nullable Revocation revocation) {
+        this(id, type, subject, serialNumber, notBefore, notAfter, status, documentReference, approverName,
+                revocation, null);
+    }
+
+    /**
+     * A CA certificate's summary: no document, not revoked, not retired.
      */
     public CertificateSummary(UUID id,
                               CertificateType type,
@@ -43,6 +63,6 @@ public record CertificateSummary(UUID id,
                               Instant notBefore,
                               Instant notAfter,
                               CertificateStatus status) {
-        this(id, type, subject, serialNumber, notBefore, notAfter, status, null, null, null);
+        this(id, type, subject, serialNumber, notBefore, notAfter, status, null, null, null, null);
     }
 }

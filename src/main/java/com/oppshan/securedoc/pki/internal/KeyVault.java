@@ -126,6 +126,23 @@ public class KeyVault {
     }
 
     /**
+     * Deletes a CA's stored private key: its {@code asymmetric_key} row,
+     * then the symmetric key that encrypted it. Needs no master key.
+     *
+     * @return false when no private key is stored for the certificate
+     */
+    @Transactional
+    public boolean destroyPrivateKey(UUID certificateId) {
+        final var asymmetricKey = asymmetricKeyRepository.findById(certificateId);
+        if (asymmetricKey.isEmpty()) {
+            return false;
+        }
+        asymmetricKeyRepository.deleteByCertificateId(certificateId);
+        symmetricKeyRepository.deleteKey(asymmetricKey.get().getSymmetricKeyId());
+        return true;
+    }
+
+    /**
      * Saves {@code symmetricKey} encrypted with the master key.
      *
      * @return the new row's id

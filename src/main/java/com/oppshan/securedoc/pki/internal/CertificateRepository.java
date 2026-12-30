@@ -50,6 +50,57 @@ public interface CertificateRepository extends CrudRepository<Certificate, UUID>
             """)
     List<Certificate> listRevokedByOrganizationId(UUID organizationId);
 
+    // All of an organization's certificates of one tier, newest first.
+    @Query("""
+            FROM Certificate
+            WHERE organizationId = :organizationId
+              AND certificateType = :certificateType
+            ORDER BY notBefore DESC
+            """)
+    List<Certificate> listByOrganizationIdAndType(UUID organizationId, CertificateType certificateType);
+
+    // Active, unrevoked certificates of one tier that are valid at :now and
+    // expire by :dueBy, soonest first.
+    @Query("""
+            FROM Certificate
+            WHERE certificateType = :certificateType
+              AND active = true
+              AND revokedAt IS NULL
+              AND notBefore <= :now
+              AND notAfter >= :now
+              AND notAfter <= :dueBy
+            ORDER BY notAfter
+            """)
+    List<Certificate> listDueForRenewal(CertificateType certificateType, Instant now, Instant dueBy);
+
+    // Certificates of one tier that expired before :now and still have a
+    // stored private key.
+    @Query("""
+            SELECT certificate
+            FROM Certificate certificate
+            WHERE certificate.certificateType = :certificateType
+              AND certificate.notAfter < :now
+              AND EXISTS (
+                  SELECT 1
+                  FROM AsymmetricKey asymmetricKey
+                  WHERE asymmetricKey.certificateId = certificate.id
+              )
+            ORDER BY certificate.notAfter
+            """)
+    List<Certificate> listExpiredWithStoredKey(CertificateType certificateType, Instant now);
+
+    // Guarded like revoke: of two renewals racing for one certificate only
+    // one retires it; the other gets 0 and renews nothing.
+    @Query("""
+            UPDATE Certificate
+            SET active = false,
+                retiredAt = :retiredAt
+            WHERE id = :id
+              AND active = true
+              AND revokedAt IS NULL
+            """)
+    int retire(UUID id, Instant retiredAt);
+
     // Guarded by revokedAt IS NULL, so of two revocations racing only one
     // changes the row; the other gets 0 and is refused.
     @Query("""
