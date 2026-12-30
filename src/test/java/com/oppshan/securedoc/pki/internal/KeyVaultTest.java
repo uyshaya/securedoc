@@ -272,6 +272,27 @@ class KeyVaultTest {
     }
 
     @Nested
+    class HasPrivateKey {
+
+        @Test
+        void hasPrivateKey_whenOneIsStored_isTrueWithoutAMasterKey() {
+            given(asymmetricKeyRepository.findById(certificateId)).willReturn(Optional.of(new AsymmetricKey()
+                    .setCertificateId(certificateId)
+                    .setSymmetricKeyId(UUID.randomUUID())));
+            final var vault = new KeyVault(symmetricKeyRepository, asymmetricKeyRepository, Optional.empty(), 1);
+
+            assertThat(vault.hasPrivateKey(certificateId), is(true));
+        }
+
+        @Test
+        void hasPrivateKey_whenNoneIsStored_isFalse() {
+            given(asymmetricKeyRepository.findById(certificateId)).willReturn(Optional.empty());
+
+            assertThat(vault(masterKey).hasPrivateKey(certificateId), is(false));
+        }
+    }
+
+    @Nested
     class DestroyPrivateKey {
 
         @Test

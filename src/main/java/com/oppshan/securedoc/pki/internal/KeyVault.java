@@ -126,6 +126,15 @@ public class KeyVault {
     }
 
     /**
+     * Whether a private key is stored for the certificate. Needs no master
+     * key.
+     */
+    @Transactional
+    public boolean hasPrivateKey(UUID certificateId) {
+        return asymmetricKeyRepository.findById(certificateId).isPresent();
+    }
+
+    /**
      * Deletes a CA's stored private key: its {@code asymmetric_key} row,
      * then the symmetric key that encrypted it. Needs no master key.
      *
