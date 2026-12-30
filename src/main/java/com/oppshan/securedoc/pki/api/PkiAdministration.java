@@ -74,9 +74,21 @@ public interface PkiAdministration {
     List<CertificateRenewal> renewDueIntermediates(Instant now);
 
     /**
-     * Deletes the stored private key of every intermediate that expired
-     * before {@code now}, each in its own transaction. The certificates stay,
-     * and the root's key is never deleted.
+     * Gives every intermediate valid at {@code now} (active, retired or
+     * revoked) a usable OCSP responder: issues one where there is none, and
+     * replaces one that expires within 30 days, retiring the old one. Each
+     * commits on its own; one that fails is logged and doesn't stop the
+     * others.
+     *
+     * @return the responders issued, none without a master key
+     */
+    List<OcspResponderRenewal> renewOcspResponders(Instant now);
+
+    /**
+     * Deletes the stored private key of every intermediate and OCSP
+     * responder that expired before {@code now}, each in its own
+     * transaction. The certificates stay, and the root's key is never
+     * deleted.
      *
      * @return the keys deleted
      */

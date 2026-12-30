@@ -21,6 +21,7 @@ import org.mockito.quality.Strictness;
 import java.security.PrivateKey;
 import java.security.cert.CertificateEncodingException;
 import java.security.cert.X509Certificate;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
@@ -68,6 +69,9 @@ class IntermediateLifecycleTest {
     @Mock
     private KeyVault keyVault;
 
+    @Mock
+    private OcspResponderIssuer ocspResponderIssuer;
+
     @Captor
     private ArgumentCaptor<Certificate> insertedCaptor;
 
@@ -80,8 +84,8 @@ class IntermediateLifecycleTest {
     void setUpLifecycle() {
         final var intermediateIssuer = new IntermediateIssuer(certificateRepository, certificateAuthority,
                 crlDistributionPoints, keyVault);
-        lifecycle = new IntermediateLifecycle(certificateRepository, platformRoot, intermediateIssuer, keyVault,
-                Logger.getLogger(IntermediateLifecycleTest.class));
+        lifecycle = new IntermediateLifecycle(certificateRepository, platformRoot, intermediateIssuer,
+                ocspResponderIssuer, keyVault, Logger.getLogger(IntermediateLifecycleTest.class));
         organizationId = UUID.randomUUID();
         root = givenRoot(ROOT_NOT_AFTER);
         current = intermediateRow(NOT_BEFORE, NOT_AFTER);
@@ -107,6 +111,25 @@ class IntermediateLifecycleTest {
             assertThat(renewal.retired().status(), is(CertificateStatus.RETIRED));
             assertThat(renewal.retired().retiredAt(), is(SIXTY_DAYS_BEFORE_EXPIRY));
             assertThat(renewal.issued().status(), is(CertificateStatus.VALID));
+        }
+
+        @Test
+        void renew_issuesTheSuccessorsOcspResponderInTheSameStep() {
+            lifecycle.renew(current.getId(), SIXTY_DAYS_BEFORE_EXPIRY);
+
+            final var successor = insertedSuccessor();
+            then(ocspResponderIssuer).should().issue(successor, SIXTY_DAYS_BEFORE_EXPIRY);
+        }
+
+        @Test
+        void renew_whenTheSuccessorsResponderCantBeIssued_failsSoTheTransactionRollsBack() {
+            final var responderFailure = new IllegalStateException("responder key won't store");
+            given(ocspResponderIssuer.issue(any(), any())).willThrow(responderFailure);
+
+            final var exception = assertThrows(IllegalStateException.class,
+                    () -> lifecycle.renew(current.getId(), SIXTY_DAYS_BEFORE_EXPIRY));
+
+            assertThat(exception, is(responderFailure));
         }
 
         @Test
@@ -273,6 +296,7 @@ class IntermediateLifecycleTest {
             then(certificateRepository).should(never()).retire(any(), any());
             then(certificateRepository).should(never()).insert(any(Certificate.class));
             then(keyVault).should(never()).storePrivateKey(any(), any(), any());
+            then(ocspResponderIssuer).should(never()).issue(any(), any());
         }
     }
 
@@ -320,6 +344,28 @@ class IntermediateLifecycleTest {
         }
 
         @Test
+        void destroyKey_ofAnOcspResponderOnceExpired_deletesTheKey() {
+            final var responder = givenStored(intermediateRow(NOT_BEFORE, NOT_BEFORE.plus(Duration.ofDays(90)))
+                    .setCertificateType(CertificateType.OCSP_RESPONDER));
+            given(keyVault.destroyPrivateKey(responder.getId())).willReturn(true);
+
+            final var destruction = lifecycle.destroyKey(responder.getId(), responder.getNotAfter().plusSeconds(1))
+                    .orElseThrow();
+
+            assertThat(destruction.certificateId(), is(responder.getId()));
+            assertThat(destruction.expiredAt(), is(responder.getNotAfter()));
+        }
+
+        @Test
+        void destroyKey_ofAnOcspResponderAtExactlyItsExpiry_keepsTheKey() {
+            final var responder = givenStored(intermediateRow(NOT_BEFORE, NOT_BEFORE.plus(Duration.ofDays(90)))
+                    .setCertificateType(CertificateType.OCSP_RESPONDER));
+
+            assertThat(lifecycle.destroyKey(responder.getId(), responder.getNotAfter()).isPresent(), is(false));
+            then(keyVault).should(never()).destroyPrivateKey(any());
+        }
+
+        @Test
         void destroyKey_ofTheRoot_keepsTheKey() {
             givenStored(root.row());
 
@@ -359,12 +405,18 @@ class IntermediateLifecycleTest {
         }
 
         @Test
-        void listExpiredKeyHolderIds_asksForExpiredIntermediatesOnly() {
+        void listExpiredKeyHolderIds_listsExpiredIntermediatesThenExpiredResponders() {
             final var now = NOT_AFTER.plusSeconds(1);
+            final var responder = intermediateRow(NOT_BEFORE, NOT_BEFORE.plus(Duration.ofDays(90)))
+                    .setCertificateType(CertificateType.OCSP_RESPONDER);
             given(certificateRepository.listExpiredWithStoredKey(CertificateType.INTERMEDIATE, now))
                     .willReturn(List.of(current));
+            given(certificateRepository.listExpiredWithStoredKey(CertificateType.OCSP_RESPONDER, now))
+                    .willReturn(List.of(responder));
 
-            assertThat(lifecycle.listExpiredKeyHolderIds(now), contains(current.getId()));
+            assertThat(lifecycle.listExpiredKeyHolderIds(now), contains(current.getId(), responder.getId()));
+            then(certificateRepository).should(never()).listExpiredWithStoredKey(eq(CertificateType.ROOT), any());
+            then(certificateRepository).should(never()).listExpiredWithStoredKey(eq(CertificateType.LEAF), any());
         }
     }
 

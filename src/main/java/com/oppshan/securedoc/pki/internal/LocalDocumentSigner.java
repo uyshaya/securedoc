@@ -33,6 +33,7 @@ public class LocalDocumentSigner implements DocumentSigner {
     private final CertificateAuthority certificateAuthority;
     private final DetachedCmsSigner detachedCmsSigner;
     private final CrlDistributionPoints crlDistributionPoints;
+    private final OcspAddress ocspAddress;
     private final KeyVault keyVault;
     private final Logger logger;
 
@@ -41,12 +42,14 @@ public class LocalDocumentSigner implements DocumentSigner {
                                CertificateAuthority certificateAuthority,
                                DetachedCmsSigner detachedCmsSigner,
                                CrlDistributionPoints crlDistributionPoints,
+                               OcspAddress ocspAddress,
                                KeyVault keyVault,
                                Logger logger) {
         this.certificateRepository = certificateRepository;
         this.certificateAuthority = certificateAuthority;
         this.detachedCmsSigner = detachedCmsSigner;
         this.crlDistributionPoints = crlDistributionPoints;
+        this.ocspAddress = ocspAddress;
         this.keyVault = keyVault;
         this.logger = logger;
     }
@@ -139,6 +142,6 @@ public class LocalDocumentSigner implements DocumentSigner {
                 signRequest.documentReference(), signRequest.approverName());
         return certificateAuthority.issueLeaf(leafPublicKey, subject, intermediateKey, intermediateCertificate,
                 signRequest.signedAt(), intermediate.getNotAfter(),
-                crlDistributionPoints.forIssuer(intermediate.getId()));
+                crlDistributionPoints.forIssuer(intermediate.getId()), ocspAddress.responder());
     }
 }

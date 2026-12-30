@@ -34,7 +34,13 @@ public class CrlDistributionPoints {
         return URI.create(publicBaseUrl + PATH + issuerCertificateId + EXTENSION);
     }
 
-    private static String requireHttpUrl(String baseUrl) {
+    /**
+     * The base URL without trailing slashes.
+     *
+     * @throws IllegalArgumentException when it isn't an absolute http or
+     *                                  https URL
+     */
+    static String requireHttpUrl(String baseUrl) {
         final var trimmed = baseUrl.strip().replaceAll("/+$", "");
         final URI uri;
         try {

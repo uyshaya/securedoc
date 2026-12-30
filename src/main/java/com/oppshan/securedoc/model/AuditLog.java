@@ -55,10 +55,16 @@ public class AuditLog implements Serializable {
     public static final String ACTION_CERTIFICATE_RENEWED = "CERTIFICATE_RENEWED";
 
     /**
-     * The renewal job deleted an expired intermediate's private key; the
-     * entity is that intermediate, whose certificate is kept.
+     * The renewal job deleted the private key of an expired intermediate or
+     * OCSP responder; the entity is that certificate, which is kept.
      */
     public static final String ACTION_CERTIFICATE_KEY_DESTROYED = "CERTIFICATE_KEY_DESTROYED";
+
+    /**
+     * The renewal job issued an OCSP responder certificate for an
+     * intermediate; the entity is the new responder.
+     */
+    public static final String ACTION_OCSP_RESPONDER_ISSUED = "OCSP_RESPONDER_ISSUED";
 
     public static final String ENTITY_TYPE_CERTIFICATE = "certificate";
 

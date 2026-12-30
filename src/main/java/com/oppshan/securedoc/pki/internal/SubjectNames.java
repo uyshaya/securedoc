@@ -42,6 +42,14 @@ final class SubjectNames {
     }
 
     /**
+     * {@code CN=<organization> OCSP Responder <year>, O=<organization>,
+     * C=PH}: the certificate whose key signs an organization's OCSP answers.
+     */
+    static X500Name ocspResponder(String organizationName, int year) {
+        return subject(organizationName, organizationName + " OCSP Responder " + year);
+    }
+
+    /**
      * {@code CN=<reference>, OU=Approved by <approver>, O=<organization>,
      * C=PH}: a document's leaf.
      */

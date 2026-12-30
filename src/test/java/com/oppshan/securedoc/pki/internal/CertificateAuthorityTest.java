@@ -3,12 +3,16 @@ package com.oppshan.securedoc.pki.internal;
 import com.oppshan.securedoc.pki.api.RevocationReason;
 import org.bouncycastle.asn1.ASN1GeneralizedTime;
 import org.bouncycastle.asn1.ASN1IA5String;
+import org.bouncycastle.asn1.ocsp.OCSPObjectIdentifiers;
+import org.bouncycastle.asn1.x509.AccessDescription;
+import org.bouncycastle.asn1.x509.AuthorityInformationAccess;
 import org.bouncycastle.asn1.x509.AuthorityKeyIdentifier;
 import org.bouncycastle.asn1.x509.CRLDistPoint;
 import org.bouncycastle.asn1.x509.CRLNumber;
 import org.bouncycastle.asn1.x509.Extension;
 import org.bouncycastle.asn1.x509.GeneralName;
 import org.bouncycastle.asn1.x509.GeneralNames;
+import org.bouncycastle.asn1.x509.KeyPurposeId;
 import org.bouncycastle.asn1.x509.SubjectKeyIdentifier;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateHolder;
 import org.bouncycastle.cert.jcajce.JcaX509ExtensionUtils;
@@ -90,7 +94,7 @@ class CertificateAuthorityTest {
         leafKeyPair = certificateAuthority.generateKeyPair();
         leafCertificate = certificateAuthority.issueLeaf(leafKeyPair.getPublic(),
                 SubjectNames.intermediate("Leaf Holder", 2026), intermediateKeyPair.getPrivate(), intermediateCertificate,
-                NOT_BEFORE, LEAF_NOT_AFTER, INTERMEDIATE_REVOCATION_LIST);
+                NOT_BEFORE, LEAF_NOT_AFTER, INTERMEDIATE_REVOCATION_LIST, null);
     }
 
     @Test
@@ -210,6 +214,87 @@ class CertificateAuthorityTest {
     }
 
     @Nested
+    class OcspResponder {
+
+        private static final URI OCSP_ADDRESS = URI.create("https://securedoc.example/pki/ocsp");
+
+        private KeyPair responderKeyPair;
+        private X509Certificate responderCertificate;
+
+        @BeforeEach
+        void issueResponder() {
+            responderKeyPair = certificateAuthority.generateKeyPair();
+            responderCertificate = certificateAuthority.issueOcspResponder(responderKeyPair.getPublic(),
+                    SubjectNames.ocspResponder("Barangay San Roque", 2026), intermediateKeyPair.getPrivate(),
+                    intermediateCertificate, NOT_BEFORE, NOT_BEFORE.plus(90, ChronoUnit.DAYS));
+        }
+
+        @Test
+        void isSignedByTheIntermediateAndNamesIt() throws Exception {
+            responderCertificate.verify(intermediateKeyPair.getPublic());
+            assertThat(responderCertificate.getIssuerX500Principal(),
+                    is(intermediateCertificate.getSubjectX500Principal()));
+            assertArrayEquals(subjectKeyIdentifier(intermediateCertificate),
+                    authorityKeyIdentifier(responderCertificate));
+        }
+
+        @Test
+        void isNotACaAndMayOnlySign() {
+            assertThat(responderCertificate.getBasicConstraints(), is(-1));
+            final var keyUsage = responderCertificate.getKeyUsage();
+            assertThat(keyUsage[DIGITAL_SIGNATURE], is(true));
+            assertThat(keyUsage[NON_REPUDIATION], is(false));
+            assertThat(keyUsage[KEY_CERT_SIGN], is(false));
+            assertThat(keyUsage[CRL_SIGN], is(false));
+        }
+
+        @Test
+        void mayOnlySignOcspAnswers() throws Exception {
+            assertThat(responderCertificate.getExtendedKeyUsage(),
+                    contains(KeyPurposeId.id_kp_OCSPSigning.getId()));
+        }
+
+        @Test
+        void carriesOcspNoCheckAndNoRevocationList() {
+            assertThat(responderCertificate.getExtensionValue(OCSPObjectIdentifiers.id_pkix_ocsp_nocheck.getId()),
+                    is(not(nullValue())));
+            assertThat(responderCertificate.getExtensionValue(Extension.cRLDistributionPoints.getId()),
+                    is(nullValue()));
+            assertThat(responderCertificate.getExtensionValue(Extension.authorityInfoAccess.getId()),
+                    is(nullValue()));
+        }
+
+        @Test
+        void usesTheRequestedValidity() {
+            assertThat(responderCertificate.getNotBefore().toInstant(), is(NOT_BEFORE));
+            assertThat(responderCertificate.getNotAfter().toInstant(), is(NOT_BEFORE.plus(90, ChronoUnit.DAYS)));
+        }
+
+        @Test
+        void aLeafGivenAnOcspAddress_namesItAsItsAuthorityInformationAccess() throws Exception {
+            final var leaf = certificateAuthority.issueLeaf(certificateAuthority.generateKeyPair().getPublic(),
+                    SubjectNames.leaf("Barangay San Roque", "REQ-1", "Ana Reyes"), intermediateKeyPair.getPrivate(),
+                    intermediateCertificate, NOT_BEFORE, LEAF_NOT_AFTER, INTERMEDIATE_REVOCATION_LIST, OCSP_ADDRESS);
+
+            final var access = AuthorityInformationAccess.getInstance(JcaX509ExtensionUtils.parseExtensionValue(
+                    leaf.getExtensionValue(Extension.authorityInfoAccess.getId())));
+
+            assertThat(access.getAccessDescriptions().length, is(1));
+            final var description = access.getAccessDescriptions()[0];
+            assertThat(description.getAccessMethod(), is(AccessDescription.id_ad_ocsp));
+            assertThat(description.getAccessLocation().getTagNo(), is(GeneralName.uniformResourceIdentifier));
+            assertThat(ASN1IA5String.getInstance(description.getAccessLocation().getName()).getString(),
+                    is(OCSP_ADDRESS.toString()));
+            assertThat(revocationListPoints(leaf), contains(INTERMEDIATE_REVOCATION_LIST.toString()));
+        }
+
+        @Test
+        void aLeafWithoutAnOcspAddress_hasNoAuthorityInformationAccess() {
+            assertThat(leafCertificate.getExtensionValue(Extension.authorityInfoAccess.getId()), is(nullValue()));
+        }
+    }
+
+    @Nested
     class RevocationList {
 
         private static final Instant THIS_UPDATE = Instant.parse("2026-06-01T08:00:00Z");
@@ -320,7 +405,7 @@ class CertificateAuthorityTest {
             final var otherLeafKeyPair = certificateAuthority.generateKeyPair();
             final var otherLeaf = certificateAuthority.issueLeaf(otherLeafKeyPair.getPublic(),
                     SubjectNames.intermediate("Other Leaf", 2026), intermediateKeyPair.getPrivate(),
-                    intermediateCertificate, NOT_BEFORE, LEAF_NOT_AFTER, INTERMEDIATE_REVOCATION_LIST);
+                    intermediateCertificate, NOT_BEFORE, LEAF_NOT_AFTER, INTERMEDIATE_REVOCATION_LIST, null);
             final var intermediateCrl = intermediateList(List.of(new RevokedEntry(leafCertificate.getSerialNumber(),
                     REVOKED_AT, RevocationReason.PRIVILEGE_WITHDRAWN, null)));
             final var rootCrl = certificateAuthority.issueRevocationList(rootCertificate, rootKeyPair.getPrivate(),

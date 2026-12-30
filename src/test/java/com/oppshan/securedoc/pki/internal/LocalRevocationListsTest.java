@@ -129,6 +129,20 @@ class LocalRevocationListsTest {
         }
 
         @Test
+        void anOcspResponder_getsNothing() {
+            final var responderKeyPair = certificateAuthority.generateKeyPair();
+            final var responderCertificate = certificateAuthority.issueOcspResponder(responderKeyPair.getPublic(),
+                    SubjectNames.ocspResponder("Barangay San Roque", 2026), intermediateKeyPair.getPrivate(),
+                    intermediateCertificate, NOT_BEFORE, NOT_BEFORE.plus(Duration.ofDays(90)));
+            final var responder = stored(Certificate.issued(intermediateRow.getOrganizationId(),
+                    CertificateType.OCSP_RESPONDER, responderCertificate, intermediateRow.getId(), NOT_BEFORE),
+                    responderKeyPair);
+
+            assertThat(revocationLists.revocationList(responder.getId()).isPresent(), is(false));
+            verify(keyVault, never()).loadPrivateKey(responder.getId());
+        }
+
+        @Test
         void aCaWhoseKeyWasDeleted_getsNothing() {
             given(keyVault.hasPrivateKey(intermediateRow.getId())).willReturn(false);
 
@@ -301,7 +315,7 @@ class LocalRevocationListsTest {
     private Certificate revokedLeaf(RevocationReason reason, Instant compromisedAt) {
         final var leafCertificate = certificateAuthority.issueLeaf(certificateAuthority.generateKeyPair().getPublic(),
                 SubjectNames.leaf("Barangay San Roque", "doc-ref-" + revokedLeaves.size(), "Ana Reyes"),
-                intermediateKeyPair.getPrivate(), intermediateCertificate, NOT_BEFORE, NOT_AFTER, REVOCATION_LIST);
+                intermediateKeyPair.getPrivate(), intermediateCertificate, NOT_BEFORE, NOT_AFTER, REVOCATION_LIST, null);
         final var leaf = Certificate.issued(intermediateRow.getOrganizationId(), CertificateType.LEAF,
                         leafCertificate, intermediateRow.getId(), NOT_BEFORE)
                 .setId(UUID.randomUUID())

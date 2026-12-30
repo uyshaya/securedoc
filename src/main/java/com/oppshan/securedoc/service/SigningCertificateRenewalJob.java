@@ -4,6 +4,7 @@ import com.oppshan.securedoc.dto.AuditLogCreate;
 import com.oppshan.securedoc.model.AuditLog;
 import com.oppshan.securedoc.pki.api.CertificateRenewal;
 import com.oppshan.securedoc.pki.api.KeyDestruction;
+import com.oppshan.securedoc.pki.api.OcspResponderRenewal;
 import com.oppshan.securedoc.pki.api.PkiAdministration;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -17,9 +18,11 @@ import java.util.function.Supplier;
 
 /**
  * Once a day, renews every organization's signing certificate that expires
- * within {@value PkiAdministration#RENEWAL_WINDOW_DAYS} days, then deletes
- * the private keys of intermediates that have expired. Each renewal and
- * each deleted key gets one {@code SYSTEM} audit entry.
+ * within {@value PkiAdministration#RENEWAL_WINDOW_DAYS} days, gives every
+ * valid signing certificate a current OCSP responder, then deletes the
+ * private keys of intermediates and responders that have expired. Each
+ * renewal, each responder issued and each deleted key gets one
+ * {@code SYSTEM} audit entry.
  *
  * <p>A failure is logged and never stops the rest: the pki module carries on
  * past an organization it can't renew, and an audit entry that can't be
@@ -53,11 +56,13 @@ public class SigningCertificateRenewalJob {
     }
 
     /**
-     * Renews what is due at {@code now}, then deletes expired keys.
+     * Renews what is due at {@code now}, issues OCSP responders where
+     * needed, then deletes expired keys.
      */
     public void run(Instant now) {
         logger.tracef("Running the signing certificate renewal job at %s", now);
         renewDueIntermediates(now);
+        renewOcspResponders(now);
         destroyExpiredKeys(now);
     }
 
@@ -67,6 +72,15 @@ public class SigningCertificateRenewalJob {
         renewals.forEach(this::recordRenewal);
         if (!renewals.isEmpty()) {
             logger.infof("Renewed %d signing certificate(s)", renewals.size());
+        }
+    }
+
+    private void renewOcspResponders(Instant now) {
+        final var renewals = callPki("issue OCSP responders",
+                () -> pkiAdministration.renewOcspResponders(now));
+        renewals.forEach(this::recordResponderRenewal);
+        if (!renewals.isEmpty()) {
+            logger.infof("Issued %d OCSP responder(s)", renewals.size());
         }
     }
 
@@ -95,6 +109,13 @@ public class SigningCertificateRenewalJob {
     private void recordRenewal(CertificateRenewal renewal) {
         record(renewal.organizationId(), AuditLog.ACTION_CERTIFICATE_RENEWED, renewal.issued().id(),
                 "retired=" + renewal.retired().id() + "; validUntil=" + renewal.issued().notAfter());
+    }
+
+    private void recordResponderRenewal(OcspResponderRenewal renewal) {
+        final var replaced = renewal.replacedId() == null ? "" : "; replaced=" + renewal.replacedId();
+        record(renewal.organizationId(), AuditLog.ACTION_OCSP_RESPONDER_ISSUED, renewal.issued().id(),
+                "intermediate=" + renewal.intermediateId() + "; validUntil=" + renewal.issued().notAfter()
+                        + replaced);
     }
 
     private void recordKeyDestruction(KeyDestruction destruction) {
