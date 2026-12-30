@@ -1,8 +1,11 @@
 package com.oppshan.securedoc.pki.internal;
 
+import com.oppshan.securedoc.pki.api.RevocationReason;
+import org.bouncycastle.asn1.ASN1GeneralizedTime;
 import org.bouncycastle.asn1.ASN1IA5String;
 import org.bouncycastle.asn1.x509.AuthorityKeyIdentifier;
 import org.bouncycastle.asn1.x509.CRLDistPoint;
+import org.bouncycastle.asn1.x509.CRLNumber;
 import org.bouncycastle.asn1.x509.Extension;
 import org.bouncycastle.asn1.x509.GeneralName;
 import org.bouncycastle.asn1.x509.GeneralNames;
@@ -10,16 +13,25 @@ import org.bouncycastle.asn1.x509.SubjectKeyIdentifier;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateHolder;
 import org.bouncycastle.cert.jcajce.JcaX509ExtensionUtils;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.math.BigInteger;
 import java.net.URI;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
+import java.security.cert.CRLReason;
 import java.security.cert.CertPathValidator;
+import java.security.cert.CertPathValidatorException;
+import java.security.cert.CertStore;
 import java.security.cert.CertificateFactory;
+import java.security.cert.CollectionCertStoreParameters;
 import java.security.cert.PKIXParameters;
+import java.security.cert.PKIXRevocationChecker;
 import java.security.cert.TrustAnchor;
+import java.security.cert.X509CRL;
 import java.security.cert.X509Certificate;
 import java.security.interfaces.ECPublicKey;
 import java.time.Instant;
@@ -32,6 +44,7 @@ import java.util.Set;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.greaterThan;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
@@ -194,6 +207,151 @@ class CertificateAuthorityTest {
     void shouldMarkRevocationListPointNonCritical() {
         assertThat(intermediateCertificate.getCriticalExtensionOIDs()
                 .contains(Extension.cRLDistributionPoints.getId()), is(false));
+    }
+
+    @Nested
+    class RevocationList {
+
+        private static final Instant THIS_UPDATE = Instant.parse("2026-06-01T08:00:00Z");
+        private static final Instant NEXT_UPDATE = Instant.parse("2026-06-02T08:00:00Z");
+        private static final Instant REVOKED_AT = Instant.parse("2026-05-20T03:00:00Z");
+        private static final Instant COMPROMISED_AT = Instant.parse("2026-05-18T01:30:00Z");
+        private static final BigInteger CRL_NUMBER = BigInteger.valueOf(1_780_000_000_000L);
+        private static final String ECDSA_WITH_SHA256 = "1.2.840.10045.4.3.2";
+
+        @Test
+        void isSignedByTheIssuerAndNamesIt() throws Exception {
+            final var crl = intermediateList(List.of());
+
+            crl.verify(intermediateCertificate.getPublicKey());
+            assertThat(crl.getIssuerX500Principal(), is(intermediateCertificate.getSubjectX500Principal()));
+            assertThat(crl.getSigAlgOID(), is(ECDSA_WITH_SHA256));
+            assertThat(crl.getVersion(), is(2));
+        }
+
+        @Test
+        void failsVerificationWithAnotherKey() {
+            final var crl = intermediateList(List.of());
+
+            assertThrows(GeneralSecurityException.class, () -> crl.verify(rootCertificate.getPublicKey()));
+        }
+
+        @Test
+        void carriesTheUpdateTimesAndCrlNumber() throws Exception {
+            final var crl = intermediateList(List.of());
+
+            assertThat(crl.getThisUpdate().toInstant(), is(THIS_UPDATE));
+            assertThat(crl.getNextUpdate().toInstant(), is(NEXT_UPDATE));
+            final var crlNumber = CRLNumber.getInstance(
+                    JcaX509ExtensionUtils.parseExtensionValue(crl.getExtensionValue(Extension.cRLNumber.getId())));
+            assertThat(crlNumber.getCRLNumber(), is(CRL_NUMBER));
+        }
+
+        @Test
+        void linksItsAuthorityKeyIdentifierToTheIssuersSubjectKeyIdentifier() throws Exception {
+            final var crl = intermediateList(List.of());
+
+            final var extensionValue = crl.getExtensionValue(Extension.authorityKeyIdentifier.getId());
+            final var authorityKeyIdentifier = AuthorityKeyIdentifier.getInstance(
+                    JcaX509ExtensionUtils.parseExtensionValue(extensionValue)).getKeyIdentifierOctets();
+            assertArrayEquals(subjectKeyIdentifier(intermediateCertificate), authorityKeyIdentifier);
+        }
+
+        @Test
+        void withNothingRevoked_hasNoEntries() {
+            final var crl = intermediateList(List.of());
+
+            assertThat(crl.getRevokedCertificates(), is(nullValue()));
+            assertThat(crl.isRevoked(leafCertificate), is(false));
+        }
+
+        @Test
+        void listsARevokedLeafWithItsTimeAndReason() throws Exception {
+            final var crl = intermediateList(List.of(new RevokedEntry(leafCertificate.getSerialNumber(), REVOKED_AT,
+                    RevocationReason.PRIVILEGE_WITHDRAWN, null)));
+
+            assertThat(crl.isRevoked(leafCertificate), is(true));
+            final var entry = crl.getRevokedCertificate(leafCertificate.getSerialNumber());
+            assertThat(entry.getRevocationDate().toInstant(), is(REVOKED_AT));
+            assertThat(entry.getRevocationReason(), is(CRLReason.PRIVILEGE_WITHDRAWN));
+            assertThat(entry.getExtensionValue(Extension.invalidityDate.getId()), is(nullValue()));
+        }
+
+        @Test
+        void writesTheCompromiseTimeAsTheInvalidityDate() throws Exception {
+            final var crl = certificateAuthority.issueRevocationList(rootCertificate, rootKeyPair.getPrivate(),
+                    List.of(new RevokedEntry(intermediateCertificate.getSerialNumber(), REVOKED_AT,
+                            RevocationReason.KEY_COMPROMISE, COMPROMISED_AT)),
+                    THIS_UPDATE, NEXT_UPDATE, CRL_NUMBER);
+
+            crl.verify(rootCertificate.getPublicKey());
+            final var entry = crl.getRevokedCertificate(intermediateCertificate.getSerialNumber());
+            assertThat(entry.getRevocationReason(), is(CRLReason.KEY_COMPROMISE));
+            final var invalidityDate = ASN1GeneralizedTime.getInstance(JcaX509ExtensionUtils.parseExtensionValue(
+                    entry.getExtensionValue(Extension.invalidityDate.getId())));
+            assertThat(invalidityDate.getDate().toInstant(), is(COMPROMISED_AT));
+        }
+
+        @ParameterizedTest
+        @EnumSource(RevocationReason.class)
+        void mapsEveryReasonToItsCrlReasonCode(RevocationReason reason) throws Exception {
+            final var crl = intermediateList(List.of(
+                    new RevokedEntry(leafCertificate.getSerialNumber(), REVOKED_AT, reason, null)));
+
+            final var entry = crl.getRevokedCertificate(leafCertificate.getSerialNumber());
+            assertThat(entry.getRevocationReason().name(), is(reason.name()));
+        }
+
+        @Test
+        void listsEveryEntryGiven() {
+            final var otherSerial = BigInteger.valueOf(42);
+            final var crl = intermediateList(List.of(
+                    new RevokedEntry(leafCertificate.getSerialNumber(), REVOKED_AT,
+                            RevocationReason.PRIVILEGE_WITHDRAWN, null),
+                    new RevokedEntry(otherSerial, REVOKED_AT.plusSeconds(60),
+                            RevocationReason.PRIVILEGE_WITHDRAWN, null)));
+
+            assertThat(crl.getRevokedCertificates(), hasSize(2));
+            assertThat(crl.getRevokedCertificate(otherSerial), is(not(nullValue())));
+        }
+
+        @Test
+        void makesPkixValidationRejectARevokedLeafAndAcceptAGoodOne() throws Exception {
+            final var otherLeafKeyPair = certificateAuthority.generateKeyPair();
+            final var otherLeaf = certificateAuthority.issueLeaf(otherLeafKeyPair.getPublic(),
+                    SubjectNames.intermediate("Other Leaf", 2026), intermediateKeyPair.getPrivate(),
+                    intermediateCertificate, NOT_BEFORE, LEAF_NOT_AFTER, INTERMEDIATE_REVOCATION_LIST);
+            final var intermediateCrl = intermediateList(List.of(new RevokedEntry(leafCertificate.getSerialNumber(),
+                    REVOKED_AT, RevocationReason.PRIVILEGE_WITHDRAWN, null)));
+            final var rootCrl = certificateAuthority.issueRevocationList(rootCertificate, rootKeyPair.getPrivate(),
+                    List.of(), THIS_UPDATE, NEXT_UPDATE, CRL_NUMBER);
+            final var crlStore = CertStore.getInstance("Collection",
+                    new CollectionCertStoreParameters(List.of(intermediateCrl, rootCrl)));
+
+            assertThrows(CertPathValidatorException.class,
+                    () -> validateWithRevocation(leafCertificate, crlStore));
+            validateWithRevocation(otherLeaf, crlStore);
+        }
+
+        private void validateWithRevocation(X509Certificate leaf, CertStore crlStore) throws Exception {
+            final var path = CertificateFactory.getInstance("X.509")
+                    .generateCertPath(List.of(leaf, intermediateCertificate));
+            final var parameters = new PKIXParameters(Set.of(new TrustAnchor(rootCertificate, null)));
+            parameters.setRevocationEnabled(true);
+            parameters.addCertStore(crlStore);
+            parameters.setDate(Date.from(THIS_UPDATE.plus(1, ChronoUnit.HOURS)));
+            final var validator = CertPathValidator.getInstance("PKIX");
+            final var revocationChecker = (PKIXRevocationChecker) validator.getRevocationChecker();
+            revocationChecker.setOptions(Set.of(PKIXRevocationChecker.Option.PREFER_CRLS,
+                    PKIXRevocationChecker.Option.NO_FALLBACK));
+            parameters.addCertPathChecker(revocationChecker);
+            validator.validate(path, parameters);
+        }
+
+        private X509CRL intermediateList(List<RevokedEntry> revokedEntries) {
+            return certificateAuthority.issueRevocationList(intermediateCertificate,
+                    intermediateKeyPair.getPrivate(), revokedEntries, THIS_UPDATE, NEXT_UPDATE, CRL_NUMBER);
+        }
     }
 
     private static void assertCaKeyUsage(X509Certificate certificate) {

@@ -1,17 +1,25 @@
 package com.oppshan.securedoc.pki.internal;
 
+import com.oppshan.securedoc.pki.api.RevocationReason;
 import jakarta.annotation.Nullable;
 import jakarta.enterprise.context.ApplicationScoped;
+import org.bouncycastle.asn1.ASN1GeneralizedTime;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.asn1.x509.BasicConstraints;
 import org.bouncycastle.asn1.x509.CRLDistPoint;
+import org.bouncycastle.asn1.x509.CRLNumber;
+import org.bouncycastle.asn1.x509.CRLReason;
 import org.bouncycastle.asn1.x509.DistributionPoint;
 import org.bouncycastle.asn1.x509.DistributionPointName;
 import org.bouncycastle.asn1.x509.Extension;
+import org.bouncycastle.asn1.x509.Extensions;
+import org.bouncycastle.asn1.x509.ExtensionsGenerator;
 import org.bouncycastle.asn1.x509.GeneralName;
 import org.bouncycastle.asn1.x509.GeneralNames;
 import org.bouncycastle.asn1.x509.KeyUsage;
 import org.bouncycastle.cert.CertIOException;
+import org.bouncycastle.cert.X509v2CRLBuilder;
+import org.bouncycastle.cert.jcajce.JcaX509CRLConverter;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateHolder;
 import org.bouncycastle.cert.jcajce.JcaX509ExtensionUtils;
@@ -20,6 +28,7 @@ import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.operator.OperatorCreationException;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 
+import java.io.IOException;
 import java.math.BigInteger;
 import java.net.URI;
 import java.security.GeneralSecurityException;
@@ -30,10 +39,12 @@ import java.security.Provider;
 import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.security.cert.CertificateEncodingException;
+import java.security.cert.X509CRL;
 import java.security.cert.X509Certificate;
 import java.security.spec.ECGenParameterSpec;
 import java.time.Instant;
 import java.util.Date;
+import java.util.List;
 
 /**
  * Issues the certificates of the chain: the self-signed SecureDoc root, an
@@ -137,6 +148,63 @@ public class CertificateAuthority {
                 new BasicConstraints(false),
                 new KeyUsage(KeyUsage.digitalSignature | KeyUsage.nonRepudiation),
                 intermediateRevocationList));
+    }
+
+    /**
+     * The CA's revocation list: one entry per revoked certificate it issued,
+     * with the reason code and, for a key compromise, the invalidity date.
+     * Carries the CA's key identifier and a CRL number, and is signed with
+     * SHA256withECDSA.
+     *
+     * @param thisUpdate whole seconds
+     * @param nextUpdate whole seconds
+     * @param crlNumber  larger than that of any list this CA signed before
+     */
+    public X509CRL issueRevocationList(X509Certificate issuerCertificate,
+                                       PrivateKey issuerPrivateKey,
+                                       List<RevokedEntry> revokedEntries,
+                                       Instant thisUpdate,
+                                       Instant nextUpdate,
+                                       BigInteger crlNumber) {
+        try {
+            final var builder = new X509v2CRLBuilder(issuerNameOf(issuerCertificate), Date.from(thisUpdate));
+            builder.setNextUpdate(Date.from(nextUpdate));
+            builder.addExtension(Extension.authorityKeyIdentifier, false,
+                    new JcaX509ExtensionUtils().createAuthorityKeyIdentifier(issuerCertificate.getPublicKey()));
+            builder.addExtension(Extension.cRLNumber, false, new CRLNumber(crlNumber));
+            for (final var revokedEntry : revokedEntries) {
+                builder.addCRLEntry(revokedEntry.serialNumber(), Date.from(revokedEntry.revokedAt()),
+                        entryExtensions(revokedEntry));
+            }
+            final var signer = new JcaContentSignerBuilder(SIGNATURE_ALGORITHM)
+                    .setProvider(provider)
+                    .build(issuerPrivateKey);
+            return new JcaX509CRLConverter()
+                    .setProvider(provider)
+                    .getCRL(builder.build(signer));
+        } catch (GeneralSecurityException | IOException | OperatorCreationException exception) {
+            throw new IllegalStateException("Could not sign the revocation list of "
+                    + issuerCertificate.getSubjectX500Principal(), exception);
+        }
+    }
+
+    private static Extensions entryExtensions(RevokedEntry revokedEntry) throws IOException {
+        final var extensions = new ExtensionsGenerator();
+        extensions.addExtension(Extension.reasonCode, false, CRLReason.lookup(reasonCode(revokedEntry.reason())));
+        if (revokedEntry.compromisedAt() != null) {
+            extensions.addExtension(Extension.invalidityDate, false,
+                    new ASN1GeneralizedTime(Date.from(revokedEntry.compromisedAt())));
+        }
+        return extensions.generate();
+    }
+
+    private static int reasonCode(RevocationReason reason) {
+        return switch (reason) {
+            case KEY_COMPROMISE -> CRLReason.keyCompromise;
+            case SUPERSEDED -> CRLReason.superseded;
+            case CESSATION_OF_OPERATION -> CRLReason.cessationOfOperation;
+            case PRIVILEGE_WITHDRAWN -> CRLReason.privilegeWithdrawn;
+        };
     }
 
     /**
