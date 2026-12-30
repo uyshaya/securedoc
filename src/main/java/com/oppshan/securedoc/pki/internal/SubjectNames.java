@@ -79,6 +79,15 @@ final class SubjectNames {
                 .map(unit -> unit.substring(APPROVED_BY_PREFIX.length()));
     }
 
+    /**
+     * The certificate's common name; for a leaf, its document's reference.
+     *
+     * @return empty when the subject has no single common name
+     */
+    static Optional<String> commonNameOf(X509Certificate certificate) {
+        return singleValue(subjectOf(certificate), BCStyle.CN);
+    }
+
     private static X500Name subjectOf(X509Certificate certificate) {
         try {
             return new JcaX509CertificateHolder(certificate).getSubject();

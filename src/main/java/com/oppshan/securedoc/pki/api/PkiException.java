@@ -40,7 +40,24 @@ public class PkiException extends RuntimeException {
         /**
          * No certificate with that id in that organization.
          */
-        UNKNOWN_CERTIFICATE
+        UNKNOWN_CERTIFICATE,
+
+        /**
+         * The certificate is already revoked; a revocation is never changed.
+         */
+        ALREADY_REVOKED,
+
+        /**
+         * The reason, or a compromise time, doesn't fit the certificate's
+         * tier.
+         */
+        REASON_NOT_ALLOWED,
+
+        /**
+         * The compromise time is missing, after the revocation, or before
+         * the certificate's validity began.
+         */
+        INVALID_COMPROMISE_TIME
     }
 
     private final Code code;

@@ -2,6 +2,7 @@ package com.oppshan.securedoc.repository;
 
 import com.oppshan.securedoc.common.StatefulWriteRepository;
 import com.oppshan.securedoc.dto.DocumentVerificationView;
+import com.oppshan.securedoc.dto.RevocableDocumentView;
 import com.oppshan.securedoc.model.Document;
 import jakarta.data.repository.CrudRepository;
 import jakarta.data.repository.Query;
@@ -81,6 +82,24 @@ public interface DocumentRepository
             WHERE d.id = :documentId
             """)
     Optional<DocumentVerificationView> findVerificationDetailsByDocumentId(UUID documentId);
+
+    // The owner's "Revoke a document" search: one document of this
+    // organization by reference, as scalar columns (see above). Another
+    // organization's document is empty, like an unknown reference.
+    @Query("""
+            SELECT new com.oppshan.securedoc.dto.RevocableDocumentView(
+                r.referenceNumber, t.name,
+                rq.firstName, rq.middleName, rq.lastName,
+                d.issuedAt, d.certificateId)
+            FROM Document d
+            JOIN d.request r
+            JOIN r.template t
+            JOIN r.requester rq
+            WHERE r.referenceNumber = :referenceNumber
+              AND r.organization.id = :organizationId
+            """)
+    Optional<RevocableDocumentView> findRevocableByReferenceNumberAndOrganizationId(String referenceNumber,
+                                                                                   UUID organizationId);
 
     // The issuing organization, which the document's leaf must belong to.
     @Query("""

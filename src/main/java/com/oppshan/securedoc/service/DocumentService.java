@@ -215,7 +215,8 @@ public class DocumentService {
         return switch (code) {
             case NOT_SET_UP -> MessageCode.SIGNING_NOT_SET_UP;
             case ROOT_NOT_CONFIGURED, INTERMEDIATE_UNUSABLE -> MessageCode.SIGNING_UNAVAILABLE;
-            case ALREADY_SET_UP, UNKNOWN_CERTIFICATE -> null;
+            case ALREADY_SET_UP, UNKNOWN_CERTIFICATE, ALREADY_REVOKED, REASON_NOT_ALLOWED,
+                 INVALID_COMPROMISE_TIME -> null;
         };
     }
 

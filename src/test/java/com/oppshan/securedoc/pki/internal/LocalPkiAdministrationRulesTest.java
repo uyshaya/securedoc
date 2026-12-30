@@ -3,6 +3,9 @@ package com.oppshan.securedoc.pki.internal;
 import com.oppshan.securedoc.pki.api.CertificateStatus;
 import com.oppshan.securedoc.pki.api.CertificateType;
 import com.oppshan.securedoc.pki.api.PkiException;
+import com.oppshan.securedoc.pki.api.Revocation;
+import com.oppshan.securedoc.pki.api.RevocationReason;
+import com.oppshan.securedoc.pki.api.RevokeRequest;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.asn1.x509.Extension;
 import org.jboss.logging.Logger;
@@ -32,6 +35,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.sameInstance;
@@ -84,6 +89,8 @@ class LocalPkiAdministrationRulesTest {
                 invocation.<Certificate>getArgument(0).setId(UUID.randomUUID()));
         willThrow(new PkiException(PkiException.Code.ROOT_NOT_CONFIGURED, "no root"))
                 .given(platformRoot).requireSigningRoot();
+        given(certificateRepository.findById(any())).willReturn(Optional.empty());
+        given(certificateRepository.revoke(any(), any(), any(), any())).willReturn(1);
     }
 
     @Nested
@@ -110,6 +117,48 @@ class LocalPkiAdministrationRulesTest {
         }
 
         @Test
+        void status_withExpiredIntermediate_isNotSetUp() {
+            givenRoot(Instant.parse("2046-01-01T00:00:00Z"));
+            givenActiveIntermediates(intermediateRow(daysFromNow(-400), daysFromNow(-1)));
+
+            assertThat(administration.status(organizationId).isSetUp(), is(false));
+        }
+
+        @Test
+        void status_withNotYetValidIntermediate_isNotSetUp() {
+            givenRoot(Instant.parse("2046-01-01T00:00:00Z"));
+            givenActiveIntermediates(intermediateRow(daysFromNow(1), daysFromNow(400)));
+
+            assertThat(administration.status(organizationId).isSetUp(), is(false));
+        }
+
+        @Test
+        void status_withRetiredIntermediate_isNotSetUp() {
+            givenRoot(Instant.parse("2046-01-01T00:00:00Z"));
+            givenActiveIntermediates(intermediateRow(daysFromNow(-1), daysFromNow(365)).setActive(false));
+
+            assertThat(administration.status(organizationId).isSetUp(), is(false));
+        }
+
+        @Test
+        void status_withRevokedIntermediate_isNotSetUp() {
+            givenRoot(Instant.parse("2046-01-01T00:00:00Z"));
+            givenActiveIntermediates(intermediateRow(daysFromNow(-1), daysFromNow(365))
+                    .setRevokedAt(Instant.now().minusSeconds(60)));
+
+            assertThat(administration.status(organizationId).isSetUp(), is(false));
+        }
+
+        @Test
+        void status_picksTheUsableIntermediatePastAnExpiredOne() {
+            givenRoot(Instant.parse("2046-01-01T00:00:00Z"));
+            final var usable = intermediateRow(daysFromNow(-1), daysFromNow(365));
+            givenActiveIntermediates(intermediateRow(daysFromNow(-400), daysFromNow(-1)), usable);
+
+            assertThat(administration.status(organizationId).intermediate().id(), is(usable.getId()));
+        }
+
+        @Test
         void status_withIntermediate_isSetUp() {
             givenRoot(Instant.parse("2046-01-01T00:00:00Z"));
             final var intermediate = givenIntermediate();
@@ -132,6 +181,47 @@ class LocalPkiAdministrationRulesTest {
 
             assertRefused(PkiException.Code.ALREADY_SET_UP);
             then(platformRoot).should(never()).requireSigningRoot();
+        }
+
+        @Test
+        void setUp_issuesNewIntermediateWhenTheOnlyOneExpired() {
+            givenRoot(Instant.parse("2046-01-01T00:00:00Z"));
+            givenActiveIntermediates(intermediateRow(daysFromNow(-400), daysFromNow(-1)));
+
+            administration.setUp(organizationId, ORGANIZATION_NAME);
+
+            then(certificateRepository).should().insert(any(Certificate.class));
+        }
+
+        @Test
+        void setUp_issuesNewIntermediateWhenTheOnlyOneIsRevoked() {
+            givenRoot(Instant.parse("2046-01-01T00:00:00Z"));
+            givenActiveIntermediates(intermediateRow(daysFromNow(-1), daysFromNow(365))
+                    .setRevokedAt(Instant.now().minusSeconds(60)));
+
+            administration.setUp(organizationId, ORGANIZATION_NAME);
+
+            then(certificateRepository).should().insert(any(Certificate.class));
+        }
+
+        @Test
+        void setUp_issuesNewIntermediateWhenTheOnlyOneIsRetired() {
+            givenRoot(Instant.parse("2046-01-01T00:00:00Z"));
+            givenActiveIntermediates(intermediateRow(daysFromNow(-1), daysFromNow(365)).setActive(false));
+
+            administration.setUp(organizationId, ORGANIZATION_NAME);
+
+            then(certificateRepository).should().insert(any(Certificate.class));
+        }
+
+        @Test
+        void setUp_issuesNewIntermediateWhenTheOnlyOneIsNotYetValid() {
+            givenRoot(Instant.parse("2046-01-01T00:00:00Z"));
+            givenActiveIntermediates(intermediateRow(daysFromNow(1), daysFromNow(400)));
+
+            administration.setUp(organizationId, ORGANIZATION_NAME);
+
+            then(certificateRepository).should().insert(any(Certificate.class));
         }
 
         @Test
@@ -230,6 +320,234 @@ class LocalPkiAdministrationRulesTest {
             then(certificateRepository).should().insert(insertedCertificateCaptor.capture());
             return insertedCertificateCaptor.getValue();
         }
+    }
+
+    @Nested
+    class RevokeRules {
+
+        private final Instant revokedAt = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+
+        @Test
+        void revoke_leaf_writesTheWithdrawalAndReturnsItRevoked() {
+            final var leaf = givenStored(leafRow(organizationId));
+
+            final var summary = administration.revoke(new RevokeRequest(organizationId, leaf.getId(),
+                    RevocationReason.PRIVILEGE_WITHDRAWN, null, revokedAt));
+
+            then(certificateRepository).should().revoke(leaf.getId(), revokedAt,
+                    RevocationReason.PRIVILEGE_WITHDRAWN, null);
+            assertThat(summary.id(), is(leaf.getId()));
+            assertThat(summary.status(), is(CertificateStatus.REVOKED));
+            assertThat(summary.revocation(), is(new Revocation(revokedAt, RevocationReason.PRIVILEGE_WITHDRAWN,
+                    null)));
+            assertThat(summary.documentReference(), is("doc-ref-1"));
+        }
+
+        @Test
+        void revoke_intermediate_acceptsCompromiseExactlyAtItsStart() {
+            final var intermediate = givenStored(intermediateRow(daysFromNow(-10), daysFromNow(365)));
+
+            final var summary = administration.revoke(new RevokeRequest(organizationId, intermediate.getId(),
+                    RevocationReason.KEY_COMPROMISE, intermediate.getNotBefore(), revokedAt));
+
+            then(certificateRepository).should().revoke(intermediate.getId(), revokedAt,
+                    RevocationReason.KEY_COMPROMISE, intermediate.getNotBefore());
+            assertThat(summary.revocation().compromisedAt(), is(intermediate.getNotBefore()));
+        }
+
+        @Test
+        void revoke_intermediate_acceptsCompromiseExactlyAtTheRevocation() {
+            final var intermediate = givenStored(intermediateRow(daysFromNow(-10), daysFromNow(365)));
+
+            administration.revoke(new RevokeRequest(organizationId, intermediate.getId(),
+                    RevocationReason.KEY_COMPROMISE, revokedAt, revokedAt));
+
+            then(certificateRepository).should().revoke(intermediate.getId(), revokedAt,
+                    RevocationReason.KEY_COMPROMISE, revokedAt);
+        }
+
+        @Test
+        void revoke_intermediate_refusesCompromiseOneSecondBeforeItsStart() {
+            final var intermediate = givenStored(intermediateRow(daysFromNow(-10), daysFromNow(365)));
+
+            assertRevokeRefused(new RevokeRequest(organizationId, intermediate.getId(),
+                            RevocationReason.KEY_COMPROMISE, intermediate.getNotBefore().minusSeconds(1), revokedAt),
+                    PkiException.Code.INVALID_COMPROMISE_TIME);
+        }
+
+        @Test
+        void revoke_intermediate_refusesCompromiseOneSecondAfterTheRevocation() {
+            final var intermediate = givenStored(intermediateRow(daysFromNow(-10), daysFromNow(365)));
+
+            assertRevokeRefused(new RevokeRequest(organizationId, intermediate.getId(),
+                            RevocationReason.KEY_COMPROMISE, revokedAt.plusSeconds(1), revokedAt),
+                    PkiException.Code.INVALID_COMPROMISE_TIME);
+        }
+
+        @Test
+        void revoke_intermediate_refusesWithoutCompromiseTime() {
+            final var intermediate = givenStored(intermediateRow(daysFromNow(-10), daysFromNow(365)));
+
+            assertRevokeRefused(new RevokeRequest(organizationId, intermediate.getId(),
+                    RevocationReason.KEY_COMPROMISE, null, revokedAt), PkiException.Code.INVALID_COMPROMISE_TIME);
+        }
+
+        @Test
+        void revoke_intermediate_refusesAnyReasonButKeyCompromise() {
+            final var intermediate = givenStored(intermediateRow(daysFromNow(-10), daysFromNow(365)));
+
+            assertRevokeRefused(new RevokeRequest(organizationId, intermediate.getId(),
+                    RevocationReason.PRIVILEGE_WITHDRAWN, null, revokedAt), PkiException.Code.REASON_NOT_ALLOWED);
+        }
+
+        @Test
+        void revoke_leaf_refusesKeyCompromise() {
+            final var leaf = givenStored(leafRow(organizationId));
+
+            assertRevokeRefused(new RevokeRequest(organizationId, leaf.getId(),
+                    RevocationReason.KEY_COMPROMISE, revokedAt, revokedAt), PkiException.Code.REASON_NOT_ALLOWED);
+        }
+
+        @Test
+        void revoke_leaf_refusesACompromiseTime() {
+            final var leaf = givenStored(leafRow(organizationId));
+
+            assertRevokeRefused(new RevokeRequest(organizationId, leaf.getId(),
+                    RevocationReason.PRIVILEGE_WITHDRAWN, revokedAt, revokedAt), PkiException.Code.REASON_NOT_ALLOWED);
+        }
+
+        @Test
+        void revoke_refusesTheRootAsUnknown() {
+            final var root = givenStored(givenRoot(Instant.parse("2046-01-01T00:00:00Z")).row());
+
+            assertRevokeRefused(new RevokeRequest(organizationId, root.getId(),
+                    RevocationReason.KEY_COMPROMISE, revokedAt, revokedAt), PkiException.Code.UNKNOWN_CERTIFICATE);
+        }
+
+        @Test
+        void revoke_refusesAnotherOrganizationsCertificateAsUnknown() {
+            final var leaf = givenStored(leafRow(UUID.randomUUID()));
+
+            assertRevokeRefused(new RevokeRequest(organizationId, leaf.getId(),
+                    RevocationReason.PRIVILEGE_WITHDRAWN, null, revokedAt), PkiException.Code.UNKNOWN_CERTIFICATE);
+        }
+
+        @Test
+        void revoke_refusesAnUnknownCertificate() {
+            assertRevokeRefused(new RevokeRequest(organizationId, UUID.randomUUID(),
+                    RevocationReason.PRIVILEGE_WITHDRAWN, null, revokedAt), PkiException.Code.UNKNOWN_CERTIFICATE);
+        }
+
+        @Test
+        void revoke_refusesAnAlreadyRevokedCertificate() {
+            final var leaf = givenStored(leafRow(organizationId).setRevokedAt(revokedAt.minusSeconds(60)));
+
+            assertRevokeRefused(new RevokeRequest(organizationId, leaf.getId(),
+                    RevocationReason.PRIVILEGE_WITHDRAWN, null, revokedAt), PkiException.Code.ALREADY_REVOKED);
+        }
+
+        @Test
+        void revoke_reportsAlreadyRevokedWhenAnotherRevocationWonTheRace() {
+            final var leaf = givenStored(leafRow(organizationId));
+            given(certificateRepository.revoke(any(), any(), any(), any())).willReturn(0);
+
+            final var exception = assertThrows(PkiException.class, () -> administration.revoke(
+                    new RevokeRequest(organizationId, leaf.getId(), RevocationReason.PRIVILEGE_WITHDRAWN, null,
+                            revokedAt)));
+
+            assertThat(exception.getCode(), is(PkiException.Code.ALREADY_REVOKED));
+        }
+
+        private void assertRevokeRefused(RevokeRequest revokeRequest, PkiException.Code code) {
+            final var exception = assertThrows(PkiException.class, () -> administration.revoke(revokeRequest));
+            assertThat(exception.getCode(), is(code));
+            then(certificateRepository).should(never()).revoke(any(), any(), any(), any());
+        }
+    }
+
+    @Nested
+    class LookupRules {
+
+        @Test
+        void certificate_summarizesTheOrganizationsOwnLeaf() {
+            final var leaf = givenStored(leafRow(organizationId));
+
+            final var summary = administration.certificate(organizationId, leaf.getId()).orElseThrow();
+
+            assertThat(summary.id(), is(leaf.getId()));
+            assertThat(summary.approverName(), is("Ana Reyes"));
+        }
+
+        @Test
+        void certificate_isEmptyForAnotherOrganizationsCertificate() {
+            final var leaf = givenStored(leafRow(UUID.randomUUID()));
+
+            assertThat(administration.certificate(organizationId, leaf.getId()).isPresent(), is(false));
+        }
+
+        @Test
+        void certificate_isEmptyForTheRoot() {
+            final var root = givenStored(givenRoot(Instant.parse("2046-01-01T00:00:00Z")).row());
+
+            assertThat(administration.certificate(organizationId, root.getId()).isPresent(), is(false));
+        }
+
+        @Test
+        void certificate_isEmptyForAnUnknownId() {
+            assertThat(administration.certificate(organizationId, UUID.randomUUID()).isPresent(), is(false));
+        }
+
+        @Test
+        void revokedCertificates_summarizesTheRevokedRowsInOrder() {
+            final var newer = leafRow(organizationId).setRevokedAt(Instant.now().minusSeconds(10));
+            final var older = intermediateRow(daysFromNow(-10), daysFromNow(365))
+                    .setRevokedAt(Instant.now().minusSeconds(100))
+                    .setRevocationReason(RevocationReason.KEY_COMPROMISE);
+            given(certificateRepository.listRevokedByOrganizationId(organizationId))
+                    .willReturn(List.of(newer, older));
+
+            final var revoked = administration.revokedCertificates(organizationId);
+
+            assertThat(revoked.stream().map(summary -> summary.id()).toList(),
+                    contains(newer.getId(), older.getId()));
+            assertThat(revoked.get(1).revocation().reason(), is(RevocationReason.KEY_COMPROMISE));
+        }
+
+        @Test
+        void revokedCertificates_isEmptyWhenNothingIsRevoked() {
+            given(certificateRepository.listRevokedByOrganizationId(organizationId)).willReturn(List.of());
+
+            assertThat(administration.revokedCertificates(organizationId), is(empty()));
+        }
+    }
+
+    private Certificate givenStored(Certificate certificate) {
+        given(certificateRepository.findById(certificate.getId())).willReturn(Optional.of(certificate));
+        return certificate;
+    }
+
+    private void givenActiveIntermediates(Certificate... intermediates) {
+        given(certificateRepository.listActiveByOrganizationIdAndType(organizationId, CertificateType.INTERMEDIATE))
+                .willReturn(List.of(intermediates));
+    }
+
+    private Certificate intermediateRow(Instant notBefore, Instant notAfter) {
+        final var certificate = certificateAuthority.issueRoot(certificateAuthority.generateKeyPair(),
+                SubjectNames.intermediate(ORGANIZATION_NAME, 2026), notBefore, notAfter);
+        return Certificate.issued(organizationId, CertificateType.INTERMEDIATE, certificate, UUID.randomUUID(),
+                notBefore).setId(UUID.randomUUID());
+    }
+
+    private Certificate leafRow(UUID leafOrganizationId) {
+        final var notBefore = daysFromNow(-1);
+        final var certificate = certificateAuthority.issueRoot(certificateAuthority.generateKeyPair(),
+                SubjectNames.leaf(ORGANIZATION_NAME, "doc-ref-1", "Ana Reyes"), notBefore, daysFromNow(365));
+        return Certificate.issued(leafOrganizationId, CertificateType.LEAF, certificate, UUID.randomUUID(),
+                notBefore).setId(UUID.randomUUID());
+    }
+
+    private static Instant daysFromNow(int days) {
+        return Instant.now().plus(days, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
     }
 
     private PlatformRoot.SigningRoot givenRoot(Instant notAfter) {

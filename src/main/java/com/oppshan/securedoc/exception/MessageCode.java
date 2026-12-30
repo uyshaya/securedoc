@@ -45,6 +45,15 @@ public enum MessageCode {
     SIGNING_NOT_SET_UP("signing.not.set.up"),
     SIGNING_UNAVAILABLE("signing.unavailable"),
 
+    // -- Revocation (owner's Certificates page) ------------------
+    REVOCATION_REFERENCE_REQUIRED("revocation.reference.required"),
+    REVOCATION_DOCUMENT_NOT_FOUND("revocation.document.not.found"),
+    REVOCATION_DOCUMENT_UNSIGNED("revocation.document.unsigned"),
+    REVOCATION_ALREADY_REVOKED("revocation.already.revoked"),
+    REVOCATION_NOT_SET_UP("revocation.not.set.up"),
+    REVOCATION_INVALID_COMPROMISE_TIME("revocation.invalid.compromise.time"),
+    REVOCATION_NOTE_TOO_LONG("revocation.note.too.long"),
+
     // -- Document issuance ---------------------------------------
     DOCUMENT_RENDER_FAILED("document.render.failed"),
 

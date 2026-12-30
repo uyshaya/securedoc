@@ -2,6 +2,8 @@ package com.oppshan.securedoc.pki.internal;
 
 import com.oppshan.securedoc.pki.api.CertificateStatus;
 import com.oppshan.securedoc.pki.api.CertificateType;
+import com.oppshan.securedoc.pki.api.Revocation;
+import com.oppshan.securedoc.pki.api.RevocationReason;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -91,5 +93,76 @@ class CertificateTest {
         assertThat(summary.notBefore(), is(NOT_BEFORE));
         assertThat(summary.notAfter(), is(NOT_AFTER));
         assertThat(summary.status(), is(CertificateStatus.EXPIRED));
+    }
+
+    @Test
+    void shouldSummarizeCaWithoutDocumentOrRevocation() {
+        final var summary = orgCertificate.toSummary(NOT_BEFORE);
+
+        assertThat(summary.documentReference(), is(nullValue()));
+        assertThat(summary.approverName(), is(nullValue()));
+        assertThat(summary.revocation(), is(nullValue()));
+    }
+
+    @Test
+    void shouldSummarizeLeafWithItsDocumentReferenceAndApprover() {
+        final var leaf = leafRow("3f2c9a1e-0000-4000-8000-000000000001", "Juan Dela Cruz");
+
+        final var summary = leaf.toSummary(NOT_BEFORE);
+
+        assertThat(summary.documentReference(), is("3f2c9a1e-0000-4000-8000-000000000001"));
+        assertThat(summary.approverName(), is("Juan Dela Cruz"));
+    }
+
+    @Test
+    void shouldSummarizeRevocationWithReasonAndCompromiseTime() {
+        final var revokedAt = NOT_BEFORE.plusSeconds(600);
+        final var compromisedAt = NOT_BEFORE.plusSeconds(300);
+        orgCertificate.setRevokedAt(revokedAt)
+                .setRevocationReason(RevocationReason.KEY_COMPROMISE)
+                .setCompromisedAt(compromisedAt);
+
+        final var summary = orgCertificate.toSummary(revokedAt);
+
+        assertThat(summary.status(), is(CertificateStatus.REVOKED));
+        assertThat(summary.revocation(), is(new Revocation(revokedAt, RevocationReason.KEY_COMPROMISE,
+                compromisedAt)));
+    }
+
+    @Test
+    void shouldTreatRevocationWithoutReasonAsWithdrawn() {
+        orgCertificate.setRevokedAt(NOT_BEFORE.plusSeconds(60));
+
+        assertThat(orgCertificate.toSummary(NOT_BEFORE.plusSeconds(60)).revocation().reason(),
+                is(RevocationReason.PRIVILEGE_WITHDRAWN));
+    }
+
+    @Test
+    void shouldBeUsableOnlyWhenActiveUnrevokedAndWithinValidity() {
+        assertThat(orgCertificate.isUsableAt(NOT_BEFORE), is(true));
+        assertThat(orgCertificate.isUsableAt(NOT_AFTER), is(true));
+        assertThat(orgCertificate.isUsableAt(NOT_BEFORE.minusSeconds(1)), is(false));
+        assertThat(orgCertificate.isUsableAt(NOT_AFTER.plusSeconds(1)), is(false));
+    }
+
+    @Test
+    void shouldNotBeUsableOnceRetired() {
+        orgCertificate.setActive(false);
+
+        assertThat(orgCertificate.isUsableAt(NOT_BEFORE), is(false));
+    }
+
+    @Test
+    void shouldNotBeUsableOnceRevoked() {
+        orgCertificate.setRevokedAt(NOT_BEFORE);
+
+        assertThat(orgCertificate.isUsableAt(NOT_BEFORE.plusSeconds(1)), is(false));
+    }
+
+    private Certificate leafRow(String documentReference, String approverName) {
+        final var leafCertificate = certificateAuthority.issueRoot(certificateAuthority.generateKeyPair(),
+                SubjectNames.leaf("Barangay Mapping", documentReference, approverName), NOT_BEFORE, NOT_AFTER);
+        return Certificate.issued(organizationId, CertificateType.LEAF, leafCertificate, issuerId, CREATED_AT)
+                .setId(UUID.randomUUID());
     }
 }
