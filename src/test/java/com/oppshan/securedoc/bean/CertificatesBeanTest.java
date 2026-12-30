@@ -13,6 +13,7 @@ import com.oppshan.securedoc.pki.api.CertificateSummary;
 import com.oppshan.securedoc.pki.api.CertificateType;
 import com.oppshan.securedoc.pki.api.PkiException;
 import com.oppshan.securedoc.pki.api.PkiStatus;
+import com.oppshan.securedoc.pki.api.Revocation;
 import com.oppshan.securedoc.pki.api.RevocationReason;
 import com.oppshan.securedoc.service.CertificateManagementService;
 import com.oppshan.securedoc.service.RevocationService;
@@ -246,6 +247,63 @@ class CertificatesBeanTest {
         assertThat(bean.isValid(summary(CertificateType.ROOT, CertificateStatus.VALID)), is(true));
         assertThat(bean.isValid(summary(CertificateType.ROOT, CertificateStatus.EXPIRED)), is(false));
         assertThat(bean.isValid(summary(CertificateType.ROOT, CertificateStatus.REVOKED)), is(false));
+    }
+
+    @Test
+    void statusLabel_namesARetiredCertificate() {
+        assertThat(bean.statusLabel(summary(CertificateType.INTERMEDIATE, CertificateStatus.RETIRED)),
+                is("certificates.status.retired"));
+    }
+
+    @Test
+    void earlierIssuingCertificates_leaveOutTheCurrentOneAndRevokedOnesNewestFirst() {
+        final var current = summary(CertificateType.INTERMEDIATE, CertificateStatus.VALID);
+        final var retired = retiredSummary(Instant.parse("2030-11-02T08:15:30Z"));
+        final var revoked = new CertificateSummary(UUID.randomUUID(), CertificateType.INTERMEDIATE, "CN=Revoked",
+                "03", Instant.parse("2021-01-01T00:00:00Z"), Instant.parse("2026-01-01T00:00:00Z"),
+                CertificateStatus.REVOKED, null, null,
+                new Revocation(Instant.parse("2023-01-01T00:00:00Z"), RevocationReason.KEY_COMPROMISE,
+                        Instant.parse("2022-12-31T00:00:00Z")));
+        final var expired = summary(CertificateType.INTERMEDIATE, CertificateStatus.EXPIRED);
+        given(certificateManagementService.getIntermediates(organizationId))
+                .willReturn(List.of(current, retired, revoked, expired));
+
+        givenStatus(new PkiStatus(summary(CertificateType.ROOT, CertificateStatus.VALID), current));
+
+        assertThat(bean.getEarlierIssuingCertificates(), contains(retired, expired));
+    }
+
+    @Test
+    void earlierIssuingCertificates_beforeSetUp_listEveryUnrevokedOne() {
+        final var expired = summary(CertificateType.INTERMEDIATE, CertificateStatus.EXPIRED);
+        given(certificateManagementService.getIntermediates(organizationId)).willReturn(List.of(expired));
+
+        givenStatus(new PkiStatus(summary(CertificateType.ROOT, CertificateStatus.VALID), null));
+
+        assertThat(bean.getEarlierIssuingCertificates(), contains(expired));
+    }
+
+    @Test
+    void earlierIssuingCertificates_areEmptyWithoutAnyIntermediate() {
+        assertThat(bean.getEarlierIssuingCertificates(), is(empty()));
+    }
+
+    @Test
+    void hasExpired_onlyOnceTheValidityHasEnded() {
+        final var ended = new CertificateSummary(UUID.randomUUID(), CertificateType.INTERMEDIATE, "CN=Ended", "04",
+                Instant.parse("2020-01-01T00:00:00Z"), Instant.now().minusSeconds(5), CertificateStatus.RETIRED);
+        final var running = new CertificateSummary(UUID.randomUUID(), CertificateType.INTERMEDIATE, "CN=Running",
+                "05", Instant.parse("2020-01-01T00:00:00Z"), Instant.now().plusSeconds(60),
+                CertificateStatus.RETIRED);
+
+        assertThat(bean.hasExpired(ended), is(true));
+        assertThat(bean.hasExpired(running), is(false));
+    }
+
+    private static CertificateSummary retiredSummary(Instant retiredAt) {
+        return new CertificateSummary(UUID.randomUUID(), CertificateType.INTERMEDIATE, "CN=Retired", "02",
+                Instant.parse("2026-01-01T00:00:00Z"), Instant.parse("2031-01-01T00:00:00Z"),
+                CertificateStatus.RETIRED, null, null, null, retiredAt);
     }
 
     private void givenStatus(PkiStatus status) {

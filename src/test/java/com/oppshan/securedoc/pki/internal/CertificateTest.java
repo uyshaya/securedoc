@@ -153,6 +153,37 @@ class CertificateTest {
     }
 
     @Test
+    void shouldBeRetiredOnceInactiveEvenWithinValidity() {
+        orgCertificate.setActive(false).setRetiredAt(NOT_BEFORE.plusSeconds(60));
+
+        assertThat(orgCertificate.statusAt(NOT_BEFORE.plusSeconds(120)), is(CertificateStatus.RETIRED));
+        assertThat(orgCertificate.statusAt(NOT_AFTER.plusSeconds(1)), is(CertificateStatus.RETIRED));
+    }
+
+    @Test
+    void shouldReportRevokedOverRetired() {
+        orgCertificate.setActive(false).setRevokedAt(NOT_BEFORE.plusSeconds(60));
+
+        assertThat(orgCertificate.statusAt(NOT_BEFORE.plusSeconds(120)), is(CertificateStatus.REVOKED));
+    }
+
+    @Test
+    void shouldSummarizeWhenItWasRetired() {
+        final var retiredAt = NOT_BEFORE.plusSeconds(60);
+        orgCertificate.setId(UUID.randomUUID()).setActive(false).setRetiredAt(retiredAt);
+
+        final var summary = orgCertificate.toSummary(NOT_BEFORE.plusSeconds(120));
+
+        assertThat(summary.retiredAt(), is(retiredAt));
+        assertThat(summary.status(), is(CertificateStatus.RETIRED));
+    }
+
+    @Test
+    void shouldSummarizeAnActiveCertificateWithoutRetirement() {
+        assertThat(orgCertificate.setId(UUID.randomUUID()).toSummary(NOT_BEFORE).retiredAt(), is(nullValue()));
+    }
+
+    @Test
     void shouldNotBeUsableOnceRevoked() {
         orgCertificate.setRevokedAt(NOT_BEFORE);
 

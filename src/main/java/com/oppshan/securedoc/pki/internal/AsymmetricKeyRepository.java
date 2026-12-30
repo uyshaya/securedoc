@@ -1,6 +1,7 @@
 package com.oppshan.securedoc.pki.internal;
 
 import jakarta.data.repository.CrudRepository;
+import jakarta.data.repository.Query;
 import jakarta.data.repository.Repository;
 
 import java.util.UUID;
@@ -11,4 +12,7 @@ import java.util.UUID;
  */
 @Repository
 public interface AsymmetricKeyRepository extends CrudRepository<AsymmetricKey, UUID> {
+
+    @Query("DELETE FROM AsymmetricKey WHERE certificateId = :certificateId")
+    int deleteByCertificateId(UUID certificateId);
 }

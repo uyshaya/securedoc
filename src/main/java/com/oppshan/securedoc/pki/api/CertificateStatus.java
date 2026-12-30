@@ -7,5 +7,10 @@ public enum CertificateStatus {
     VALID,
     NOT_YET_VALID,
     EXPIRED,
-    REVOKED
+    REVOKED,
+    /**
+     * Replaced by a renewal: it signs nothing new, but the documents it
+     * signed still verify against it.
+     */
+    RETIRED
 }

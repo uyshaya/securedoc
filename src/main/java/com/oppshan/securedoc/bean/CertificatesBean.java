@@ -23,6 +23,7 @@ import org.jboss.logging.Logger;
 
 import java.io.Serial;
 import java.io.Serializable;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -65,6 +66,7 @@ public class CertificatesBean implements Serializable {
 
     private PkiStatus status;
     private List<RevokedCertificateView> revokedCertificates = List.of();
+    private List<CertificateSummary> intermediates = List.of();
 
     @Nullable
     private String referenceNumber;
@@ -226,6 +228,25 @@ public class CertificatesBean implements Serializable {
                 .toList();
     }
 
+    /**
+     * Issuing certificates that no longer sign and weren't revoked: retired
+     * by a renewal, or expired. Newest first.
+     */
+    public List<CertificateSummary> getEarlierIssuingCertificates() {
+        final var currentId = status == null || status.intermediate() == null ? null : status.intermediate().id();
+        return intermediates.stream()
+                .filter(intermediate -> !intermediate.id().equals(currentId))
+                .filter(intermediate -> intermediate.revocation() == null)
+                .toList();
+    }
+
+    /**
+     * Its validity has ended.
+     */
+    public boolean hasExpired(CertificateSummary certificate) {
+        return certificate.notAfter().isBefore(Instant.now());
+    }
+
     public boolean isDocumentFound() {
         return foundDocument != null;
     }
@@ -343,6 +364,7 @@ public class CertificatesBean implements Serializable {
         final var organizationId = organizationBean.getActiveId();
         status = certificateManagementService.getStatus(organizationId);
         revokedCertificates = revocationService.revokedCertificates(organizationId);
+        intermediates = certificateManagementService.getIntermediates(organizationId);
     }
 
     /**

@@ -1,7 +1,9 @@
 package com.oppshan.securedoc.pki.internal;
 
+import com.oppshan.securedoc.pki.api.CertificateRenewal;
 import com.oppshan.securedoc.pki.api.CertificateSummary;
 import com.oppshan.securedoc.pki.api.CertificateType;
+import com.oppshan.securedoc.pki.api.KeyDestruction;
 import com.oppshan.securedoc.pki.api.PkiAdministration;
 import com.oppshan.securedoc.pki.api.PkiException;
 import com.oppshan.securedoc.pki.api.PkiStatus;
@@ -12,11 +14,9 @@ import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import org.jboss.logging.Logger;
 
-import java.security.KeyPair;
-import java.security.cert.X509Certificate;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -28,26 +28,24 @@ import java.util.UUID;
 @ApplicationScoped
 public class LocalPkiAdministration implements PkiAdministration {
 
-    static final int INTERMEDIATE_VALIDITY_YEARS = 5;
-
     private final CertificateRepository certificateRepository;
     private final PlatformRoot platformRoot;
-    private final CertificateAuthority certificateAuthority;
-    private final CrlDistributionPoints crlDistributionPoints;
+    private final IntermediateIssuer intermediateIssuer;
+    private final IntermediateLifecycle intermediateLifecycle;
     private final KeyVault keyVault;
     private final Logger logger;
 
     @Inject
     public LocalPkiAdministration(CertificateRepository certificateRepository,
                                   PlatformRoot platformRoot,
-                                  CertificateAuthority certificateAuthority,
-                                  CrlDistributionPoints crlDistributionPoints,
+                                  IntermediateIssuer intermediateIssuer,
+                                  IntermediateLifecycle intermediateLifecycle,
                                   KeyVault keyVault,
                                   Logger logger) {
         this.certificateRepository = certificateRepository;
         this.platformRoot = platformRoot;
-        this.certificateAuthority = certificateAuthority;
-        this.crlDistributionPoints = crlDistributionPoints;
+        this.intermediateIssuer = intermediateIssuer;
+        this.intermediateLifecycle = intermediateLifecycle;
         this.keyVault = keyVault;
         this.logger = logger;
     }
@@ -73,11 +71,7 @@ public class LocalPkiAdministration implements PkiAdministration {
         final var root = platformRoot.requireSigningRoot();
 
         final var now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
-        final var keyPair = certificateAuthority.generateKeyPair();
-        final var certificate = issueIntermediate(root, keyPair, organizationName, now);
-        final var intermediate = certificateRepository.insert(Certificate.issued(organizationId,
-                CertificateType.INTERMEDIATE, certificate, root.row().getId(), now));
-        keyVault.storePrivateKey(intermediate.getId(), keyPair.getPrivate(), now);
+        final var intermediate = intermediateIssuer.issue(root, organizationId, organizationName, now);
 
         logger.debugf("Set up signing for organization %s with intermediate %s", organizationId, intermediate.getId());
         return intermediate.toSummary(now);
@@ -119,6 +113,47 @@ public class LocalPkiAdministration implements PkiAdministration {
         return certificateRepository.listRevokedByOrganizationId(organizationId).stream()
                 .map(certificate -> certificate.toSummary(now))
                 .toList();
+    }
+
+    @Override
+    @Transactional
+    public List<CertificateSummary> intermediates(UUID organizationId) {
+        final var now = Instant.now();
+        return certificateRepository.listByOrganizationIdAndType(organizationId, CertificateType.INTERMEDIATE)
+                .stream()
+                .map(certificate -> certificate.toSummary(now))
+                .toList();
+    }
+
+    @Override
+    public List<CertificateRenewal> renewDueIntermediates(Instant now) {
+        if (!keyVault.isConfigured()) {
+            logger.warn("No PKI master key, so no intermediate can be renewed");
+            return List.of();
+        }
+        final var moment = now.truncatedTo(ChronoUnit.SECONDS);
+        final var renewals = new ArrayList<CertificateRenewal>();
+        for (final var intermediateId : intermediateLifecycle.listDueIntermediateIds(moment)) {
+            try {
+                intermediateLifecycle.renew(intermediateId, moment).ifPresent(renewals::add);
+            } catch (RuntimeException exception) {
+                logger.errorf(exception, "Could not renew intermediate %s", intermediateId);
+            }
+        }
+        return List.copyOf(renewals);
+    }
+
+    @Override
+    public List<KeyDestruction> destroyExpiredKeys(Instant now) {
+        final var destructions = new ArrayList<KeyDestruction>();
+        for (final var intermediateId : intermediateLifecycle.listExpiredKeyHolderIds(now)) {
+            try {
+                intermediateLifecycle.destroyKey(intermediateId, now).ifPresent(destructions::add);
+            } catch (RuntimeException exception) {
+                logger.errorf(exception, "Could not delete the private key of intermediate %s", intermediateId);
+            }
+        }
+        return List.copyOf(destructions);
     }
 
     /**
@@ -203,22 +238,5 @@ public class LocalPkiAdministration implements PkiAdministration {
     private static PkiException alreadyRevoked(Certificate certificate) {
         return new PkiException(PkiException.Code.ALREADY_REVOKED,
                 "Certificate " + certificate.getId() + " is already revoked");
-    }
-
-    /**
-     * Valid for five years, or until the root expires if that's sooner.
-     */
-    private X509Certificate issueIntermediate(PlatformRoot.SigningRoot root,
-                                              KeyPair keyPair,
-                                              String organizationName,
-                                              Instant now) {
-        final var utcNow = now.atZone(ZoneOffset.UTC);
-        final var fiveYears = utcNow.plusYears(INTERMEDIATE_VALIDITY_YEARS).toInstant();
-        final var rootNotAfter = root.certificate().getNotAfter().toInstant();
-        final var notAfter = fiveYears.isBefore(rootNotAfter) ? fiveYears : rootNotAfter;
-        return certificateAuthority.issueIntermediate(keyPair.getPublic(),
-                SubjectNames.intermediate(organizationName, utcNow.getYear()),
-                root.privateKey(), root.certificate(), now, notAfter,
-                crlDistributionPoints.forIssuer(root.row().getId()));
     }
 }

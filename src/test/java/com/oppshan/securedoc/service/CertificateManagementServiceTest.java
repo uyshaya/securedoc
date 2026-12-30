@@ -22,6 +22,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -67,6 +68,14 @@ class CertificateManagementServiceTest {
         given(pkiAdministration.status(organizationId)).willReturn(status);
 
         assertThat(service.getStatus(organizationId), is(sameInstance(status)));
+    }
+
+    @Test
+    void getIntermediates_returnsTheOrganizationsIntermediates() {
+        final var intermediates = List.of(summary(), summary());
+        given(pkiAdministration.intermediates(organizationId)).willReturn(intermediates);
+
+        assertThat(service.getIntermediates(organizationId), is(intermediates));
     }
 
     @Test

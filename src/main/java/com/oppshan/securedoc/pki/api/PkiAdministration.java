@@ -1,5 +1,6 @@
 package com.oppshan.securedoc.pki.api;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -53,4 +54,36 @@ public interface PkiAdministration {
      * The organization's revoked certificates, most recently revoked first.
      */
     List<CertificateSummary> revokedCertificates(UUID organizationId);
+
+    /**
+     * Every intermediate the organization has had, newest first: the one
+     * that signs, and retired, expired or revoked ones.
+     */
+    List<CertificateSummary> intermediates(UUID organizationId);
+
+    /**
+     * Renews every intermediate that is valid at {@code now} and expires
+     * within {@value #RENEWAL_WINDOW_DAYS} days: a new intermediate signed by
+     * the SecureDoc root replaces it, and the old one is retired. Each
+     * renewal commits on its own; one that fails is logged and doesn't stop
+     * the others. An intermediate the root can't outlive is skipped with a
+     * warning.
+     *
+     * @return the renewals made, none without a master key
+     */
+    List<CertificateRenewal> renewDueIntermediates(Instant now);
+
+    /**
+     * Deletes the stored private key of every intermediate that expired
+     * before {@code now}, each in its own transaction. The certificates stay,
+     * and the root's key is never deleted.
+     *
+     * @return the keys deleted
+     */
+    List<KeyDestruction> destroyExpiredKeys(Instant now);
+
+    /**
+     * How long before its expiry an intermediate is renewed.
+     */
+    int RENEWAL_WINDOW_DAYS = 60;
 }

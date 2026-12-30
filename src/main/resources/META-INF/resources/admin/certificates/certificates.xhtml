@@ -90,6 +90,33 @@
                                  styleClass="certificates-danger-outline"/>
             </h:panelGroup>
 
+            <!-- Issuing certificates retired by a renewal, or expired. -->
+            <h:panelGroup layout="block"
+                          styleClass="certificates-compromise"
+                          rendered="#{not empty certificatesBean.earlierIssuingCertificates}">
+                <h3 class="certificates-subheading">#{msg['certificates.earlier.title']}</h3>
+                <p class="certificates-text">#{msg['certificates.earlier.subtitle']}</p>
+                <ul class="certificates-revoked-issuing">
+                    <ui:repeat value="#{certificatesBean.earlierIssuingCertificates}" var="earlierIssuing">
+                        <li>
+                            <ui:fragment rendered="#{not empty earlierIssuing.retiredAt()}">
+                                #{msg['certificates.earlier.renewed']}
+                                <time datetime="#{earlierIssuing.retiredAt()}" class="local-time" data-format="date">
+                                    <h:outputText value="#{earlierIssuing.retiredAt()}"/>
+                                </time>
+                                · #{certificatesBean.hasExpired(earlierIssuing) ? msg['certificates.earlier.expired'] : msg['certificates.earlier.validUntil']}
+                            </ui:fragment>
+                            <ui:fragment rendered="#{empty earlierIssuing.retiredAt()}">
+                                #{certificatesBean.hasExpired(earlierIssuing) ? msg['certificates.earlier.expired.start'] : msg['certificates.earlier.validUntil.start']}
+                            </ui:fragment>
+                            <time datetime="#{earlierIssuing.notAfter()}" class="local-time" data-format="date">
+                                <h:outputText value="#{earlierIssuing.notAfter()}"/>
+                            </time>
+                        </li>
+                    </ui:repeat>
+                </ul>
+            </h:panelGroup>
+
             <!-- Issuing certificates revoked for key compromise. -->
             <h:panelGroup layout="block"
                           styleClass="certificates-compromise"

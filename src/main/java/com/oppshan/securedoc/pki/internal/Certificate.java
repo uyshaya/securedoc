@@ -148,6 +148,13 @@ public class Certificate implements Serializable {
             nullable = false)
     private boolean active = true;
 
+    // When it was retired by a renewal (active became false); null while it
+    // is active, and for certificates that are never renewed.
+    @Column(name = "retired_at",
+            columnDefinition = "DATETIME")
+    @Nullable
+    private Instant retiredAt;
+
     @Column(name = "revoked_at")
     @Nullable
     private Instant revokedAt;
@@ -195,11 +202,15 @@ public class Certificate implements Serializable {
     }
 
     /**
-     * State at {@code moment}. Revocation wins over the validity window.
+     * State at {@code moment}. Revocation wins, then retirement, then the
+     * validity window.
      */
     public CertificateStatus statusAt(Instant moment) {
         if (revokedAt != null) {
             return CertificateStatus.REVOKED;
+        }
+        if (!active) {
+            return CertificateStatus.RETIRED;
         }
 
         if (moment.isBefore(notBefore)) {
@@ -229,7 +240,7 @@ public class Certificate implements Serializable {
                 ? null
                 : SubjectNames.approverOf(leafCertificate).orElse(null);
         return new CertificateSummary(id, certificateType, subjectDn, serialNumber,
-                notBefore, notAfter, statusAt(moment), documentReference, approverName, revocation());
+                notBefore, notAfter, statusAt(moment), documentReference, approverName, revocation(), retiredAt);
     }
 
     /**
@@ -237,7 +248,7 @@ public class Certificate implements Serializable {
      * its validity.
      */
     public boolean isUsableAt(Instant moment) {
-        return active && statusAt(moment) == CertificateStatus.VALID;
+        return statusAt(moment) == CertificateStatus.VALID;
     }
 
     @Nullable
@@ -362,6 +373,16 @@ public class Certificate implements Serializable {
     }
 
     @Nullable
+    public Instant getRetiredAt() {
+        return retiredAt;
+    }
+
+    public Certificate setRetiredAt(@Nullable Instant retiredAt) {
+        this.retiredAt = retiredAt;
+        return this;
+    }
+
+    @Nullable
     public Instant getRevokedAt() {
         return revokedAt;
     }
@@ -432,6 +453,7 @@ public class Certificate implements Serializable {
                 .add("notBefore", notBefore)
                 .add("notAfter", notAfter)
                 .add("active", active)
+                .add("retiredAt", retiredAt)
                 .add("revokedAt", revokedAt)
                 .add("revocationReason", revocationReason)
                 .toString();
