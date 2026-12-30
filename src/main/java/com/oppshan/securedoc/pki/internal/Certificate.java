@@ -75,7 +75,7 @@ public class Certificate implements Serializable {
     @Column(name = "cert_type",
             nullable = false,
             updatable = false,
-            columnDefinition = "ENUM('ROOT','INTERMEDIATE','LEAF') NOT NULL")
+            columnDefinition = "ENUM('ROOT','INTERMEDIATE','LEAF','OCSP_RESPONDER') NOT NULL")
     @NotNull
     private CertificateType certificateType;
 

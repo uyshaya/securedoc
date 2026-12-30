@@ -89,6 +89,35 @@ public interface CertificateRepository extends CrudRepository<Certificate, UUID>
             """)
     List<Certificate> listExpiredWithStoredKey(CertificateType certificateType, Instant now);
 
+    // Certificates of one type valid at :now, whatever their state: active,
+    // retired or revoked. Soonest to expire first.
+    @Query("""
+            FROM Certificate
+            WHERE certificateType = :certificateType
+              AND notBefore <= :now
+              AND notAfter >= :now
+            ORDER BY notAfter, id
+            """)
+    List<Certificate> listValidAt(CertificateType certificateType, Instant now);
+
+    // Certificates of one type a CA issued, latest expiry first.
+    @Query("""
+            FROM Certificate
+            WHERE issuerCertificateId = :issuerCertificateId
+              AND certificateType = :certificateType
+            ORDER BY notAfter DESC, id
+            """)
+    List<Certificate> listByIssuerCertificateIdAndType(UUID issuerCertificateId, CertificateType certificateType);
+
+    // Certificates with this serial number (lower-case hex). Serials are 159
+    // random bits, so there is normally one; the caller checks the issuer.
+    @Query("""
+            FROM Certificate
+            WHERE serialNumber = :serialNumber
+            ORDER BY id
+            """)
+    List<Certificate> listBySerialNumber(String serialNumber);
+
     // Revoked certificates a CA issued, in revocation order: its revocation
     // list's entries.
     @Query("""

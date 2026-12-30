@@ -4,18 +4,24 @@ import com.oppshan.securedoc.pki.api.RevocationReason;
 import jakarta.annotation.Nullable;
 import jakarta.enterprise.context.ApplicationScoped;
 import org.bouncycastle.asn1.ASN1GeneralizedTime;
+import org.bouncycastle.asn1.DERNull;
+import org.bouncycastle.asn1.ocsp.OCSPObjectIdentifiers;
 import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.asn1.x509.AccessDescription;
+import org.bouncycastle.asn1.x509.AuthorityInformationAccess;
 import org.bouncycastle.asn1.x509.BasicConstraints;
 import org.bouncycastle.asn1.x509.CRLDistPoint;
 import org.bouncycastle.asn1.x509.CRLNumber;
 import org.bouncycastle.asn1.x509.CRLReason;
 import org.bouncycastle.asn1.x509.DistributionPoint;
 import org.bouncycastle.asn1.x509.DistributionPointName;
+import org.bouncycastle.asn1.x509.ExtendedKeyUsage;
 import org.bouncycastle.asn1.x509.Extension;
 import org.bouncycastle.asn1.x509.Extensions;
 import org.bouncycastle.asn1.x509.ExtensionsGenerator;
 import org.bouncycastle.asn1.x509.GeneralName;
 import org.bouncycastle.asn1.x509.GeneralNames;
+import org.bouncycastle.asn1.x509.KeyPurposeId;
 import org.bouncycastle.asn1.x509.KeyUsage;
 import org.bouncycastle.cert.CertIOException;
 import org.bouncycastle.cert.X509v2CRLBuilder;
@@ -94,7 +100,9 @@ public class CertificateAuthority {
                 notAfter,
                 new BasicConstraints(1),
                 new KeyUsage(KeyUsage.keyCertSign | KeyUsage.cRLSign),
-                null));
+                null,
+                null,
+                false));
     }
 
     /**
@@ -120,7 +128,9 @@ public class CertificateAuthority {
                 notAfter,
                 new BasicConstraints(0),
                 new KeyUsage(KeyUsage.keyCertSign | KeyUsage.cRLSign),
-                rootRevocationList));
+                rootRevocationList,
+                null,
+                false));
     }
 
     /**
@@ -129,6 +139,9 @@ public class CertificateAuthority {
      *
      * @param intermediateRevocationList where the intermediate's revocation
      *                                   list is published
+     * @param ocspResponder              where OCSP answers about it are
+     *                                   given, written as its Authority
+     *                                   Information Access; null for none
      */
     public X509Certificate issueLeaf(PublicKey leafPublicKey,
                                      X500Name subject,
@@ -136,7 +149,8 @@ public class CertificateAuthority {
                                      X509Certificate intermediateCertificate,
                                      Instant notBefore,
                                      Instant notAfter,
-                                     URI intermediateRevocationList) {
+                                     URI intermediateRevocationList,
+                                     @Nullable URI ocspResponder) {
         return buildCertificate(new CertificateTemplate(
                 issuerNameOf(intermediateCertificate),
                 intermediatePrivateKey,
@@ -147,7 +161,38 @@ public class CertificateAuthority {
                 notAfter,
                 new BasicConstraints(false),
                 new KeyUsage(KeyUsage.digitalSignature | KeyUsage.nonRepudiation),
-                intermediateRevocationList));
+                intermediateRevocationList,
+                ocspResponder,
+                false));
+    }
+
+    /**
+     * OCSP responder signed by the intermediate: not a CA, its key may only
+     * sign OCSP answers about the intermediate's certificates (extended key
+     * usage {@code id-kp-OCSPSigning}), and it carries
+     * {@code id-pkix-ocsp-nocheck}, so checkers don't ask about the
+     * responder itself. Hence no revocation list either; keep it
+     * short-lived.
+     */
+    public X509Certificate issueOcspResponder(PublicKey responderPublicKey,
+                                              X500Name subject,
+                                              PrivateKey intermediatePrivateKey,
+                                              X509Certificate intermediateCertificate,
+                                              Instant notBefore,
+                                              Instant notAfter) {
+        return buildCertificate(new CertificateTemplate(
+                issuerNameOf(intermediateCertificate),
+                intermediatePrivateKey,
+                intermediateCertificate.getPublicKey(),
+                subject,
+                responderPublicKey,
+                notBefore,
+                notAfter,
+                new BasicConstraints(false),
+                new KeyUsage(KeyUsage.digitalSignature),
+                null,
+                null,
+                true));
     }
 
     /**
@@ -198,7 +243,7 @@ public class CertificateAuthority {
         return extensions.generate();
     }
 
-    private static int reasonCode(RevocationReason reason) {
+    static int reasonCode(RevocationReason reason) {
         return switch (reason) {
             case KEY_COMPROMISE -> CRLReason.keyCompromise;
             case SUPERSEDED -> CRLReason.superseded;
@@ -228,6 +273,11 @@ public class CertificateAuthority {
         });
     }
 
+    private static AuthorityInformationAccess ocspResponderAccess(URI ocspResponder) {
+        return new AuthorityInformationAccess(new AccessDescription(AccessDescription.id_ad_ocsp,
+                new GeneralName(GeneralName.uniformResourceIdentifier, ocspResponder.toString())));
+    }
+
     private X509Certificate buildCertificate(CertificateTemplate template) {
         try {
             final var extensionUtils = new JcaX509ExtensionUtils();
@@ -248,6 +298,15 @@ public class CertificateAuthority {
             if (template.revocationList() != null) {
                 builder.addExtension(Extension.cRLDistributionPoints, false,
                         revocationListPoint(template.revocationList()));
+            }
+            if (template.ocspResponder() != null) {
+                builder.addExtension(Extension.authorityInfoAccess, false,
+                        ocspResponderAccess(template.ocspResponder()));
+            }
+            if (template.ocspSigning()) {
+                builder.addExtension(Extension.extendedKeyUsage, false,
+                        new ExtendedKeyUsage(KeyPurposeId.id_kp_OCSPSigning));
+                builder.addExtension(OCSPObjectIdentifiers.id_pkix_ocsp_nocheck, false, DERNull.INSTANCE);
             }
 
             final var signer = new JcaContentSignerBuilder(SIGNATURE_ALGORITHM)
@@ -270,7 +329,11 @@ public class CertificateAuthority {
                                        Instant notAfter,
                                        BasicConstraints basicConstraints,
                                        KeyUsage keyUsage,
-                                       // null for the root, which no CA above it revokes
-                                       @Nullable URI revocationList) {
+                                       // null for the root, which no CA above it revokes,
+                                       // and for an OCSP responder, which is never checked
+                                       @Nullable URI revocationList,
+                                       // set on leaves: where their issuer answers OCSP
+                                       @Nullable URI ocspResponder,
+                                       boolean ocspSigning) {
     }
 }

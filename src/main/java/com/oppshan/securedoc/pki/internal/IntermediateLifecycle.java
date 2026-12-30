@@ -16,8 +16,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Renews one intermediate, or deletes one expired intermediate's private
- * key, each in its own transaction, so a failure for one organization
+ * Renews one intermediate, or deletes the private key of one expired
+ * intermediate or OCSP responder, each in its own transaction, so a failure for one organization
  * leaves the others alone. {@link LocalPkiAdministration} finds the work and
  * calls these one by one.
  */
@@ -26,9 +26,13 @@ public class IntermediateLifecycle {
 
     static final Duration RENEWAL_WINDOW = Duration.ofDays(PkiAdministration.RENEWAL_WINDOW_DAYS);
 
+    private static final List<CertificateType> KEY_DELETION_TYPES =
+            List.of(CertificateType.INTERMEDIATE, CertificateType.OCSP_RESPONDER);
+
     private final CertificateRepository certificateRepository;
     private final PlatformRoot platformRoot;
     private final IntermediateIssuer intermediateIssuer;
+    private final OcspResponderIssuer ocspResponderIssuer;
     private final KeyVault keyVault;
     private final Logger logger;
 
@@ -36,11 +40,13 @@ public class IntermediateLifecycle {
     public IntermediateLifecycle(CertificateRepository certificateRepository,
                                  PlatformRoot platformRoot,
                                  IntermediateIssuer intermediateIssuer,
+                                 OcspResponderIssuer ocspResponderIssuer,
                                  KeyVault keyVault,
                                  Logger logger) {
         this.certificateRepository = certificateRepository;
         this.platformRoot = platformRoot;
         this.intermediateIssuer = intermediateIssuer;
+        this.ocspResponderIssuer = ocspResponderIssuer;
         this.keyVault = keyVault;
         this.logger = logger;
     }
@@ -58,19 +64,21 @@ public class IntermediateLifecycle {
     }
 
     /**
-     * Intermediates that expired before {@code now} and still have a stored
-     * private key.
+     * Intermediates, then OCSP responders, that expired before {@code now}
+     * and still have a stored private key. Never the root.
      */
     @Transactional
     public List<UUID> listExpiredKeyHolderIds(Instant now) {
-        return certificateRepository.listExpiredWithStoredKey(CertificateType.INTERMEDIATE, now).stream()
+        return KEY_DELETION_TYPES.stream()
+                .flatMap(certificateType -> certificateRepository.listExpiredWithStoredKey(certificateType, now)
+                        .stream())
                 .map(Certificate::getId)
                 .toList();
     }
 
     /**
-     * Retires the intermediate and issues its replacement, in one
-     * transaction.
+     * Retires the intermediate and issues its replacement, with the
+     * replacement's OCSP responder, in one transaction.
      *
      * @param now whole seconds
      * @return empty when it is no longer due (another server renewed it, or
@@ -101,23 +109,23 @@ public class IntermediateLifecycle {
     }
 
     /**
-     * Deletes the expired intermediate's private key. The certificate row
-     * stays.
+     * Deletes the private key of an expired intermediate or OCSP responder.
+     * The certificate row stays.
      *
-     * @return empty when it hasn't expired, isn't an intermediate, or has no
+     * @return empty when it hasn't expired, is a root or leaf, or has no
      *         stored key any more
      */
     @Transactional(Transactional.TxType.REQUIRES_NEW)
-    public Optional<KeyDestruction> destroyKey(UUID intermediateId, Instant now) {
-        final var expired = certificateRepository.findById(intermediateId)
-                .filter(certificate -> certificate.getCertificateType() == CertificateType.INTERMEDIATE)
+    public Optional<KeyDestruction> destroyKey(UUID certificateId, Instant now) {
+        final var expired = certificateRepository.findById(certificateId)
+                .filter(certificate -> KEY_DELETION_TYPES.contains(certificate.getCertificateType()))
                 .filter(certificate -> now.isAfter(certificate.getNotAfter()));
-        if (expired.isEmpty() || !keyVault.destroyPrivateKey(intermediateId)) {
+        if (expired.isEmpty() || !keyVault.destroyPrivateKey(certificateId)) {
             return Optional.empty();
         }
-        logger.infof("Deleted the private key of expired intermediate %s of organization %s", intermediateId,
-                expired.get().getOrganizationId());
-        return Optional.of(new KeyDestruction(expired.get().getOrganizationId(), intermediateId,
+        logger.infof("Deleted the private key of expired %s %s of organization %s",
+                expired.get().getCertificateType(), certificateId, expired.get().getOrganizationId());
+        return Optional.of(new KeyDestruction(expired.get().getOrganizationId(), certificateId,
                 expired.get().getNotAfter()));
     }
 
@@ -143,6 +151,7 @@ public class IntermediateLifecycle {
         final var organizationName = SubjectNames.organizationOf(
                 PemEncoding.decodeCertificate(current.getCertificatePem()));
         final var successor = intermediateIssuer.issue(root, current.getOrganizationId(), organizationName, now);
+        ocspResponderIssuer.issue(successor, now);
         final var retired = current.setActive(false).setRetiredAt(now);
         return new CertificateRenewal(current.getOrganizationId(), retired.toSummary(now), successor.toSummary(now));
     }

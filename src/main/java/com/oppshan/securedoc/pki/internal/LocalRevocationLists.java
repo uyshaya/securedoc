@@ -68,7 +68,7 @@ public class LocalRevocationLists implements RevocationLists {
     @Transactional
     public Optional<RevocationList> revocationList(UUID issuerCertificateId) {
         final var issuer = certificateRepository.findById(issuerCertificateId)
-                .filter(certificate -> certificate.getCertificateType() != CertificateType.LEAF);
+                .filter(LocalRevocationLists::isCertificateAuthority);
         if (issuer.isEmpty() || !keyVault.hasPrivateKey(issuerCertificateId)) {
             logger.debugf("No revocation list for %s: not a CA with a stored key", issuerCertificateId);
             return Optional.empty();
@@ -78,6 +78,11 @@ public class LocalRevocationLists implements RevocationLists {
         final var signedList = signedLists.compute(issuerCertificateId, (id, cached) ->
                 isCurrent(cached, revokedIds) ? cached : sign(issuer.get(), revoked, revokedIds, cached));
         return Optional.of(signedList.revocationList());
+    }
+
+    private static boolean isCertificateAuthority(Certificate certificate) {
+        return certificate.getCertificateType() == CertificateType.ROOT
+                || certificate.getCertificateType() == CertificateType.INTERMEDIATE;
     }
 
     /**

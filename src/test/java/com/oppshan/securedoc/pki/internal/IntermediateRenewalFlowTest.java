@@ -167,8 +167,14 @@ class IntermediateRenewalFlowTest {
         assertThat(inTransaction(() -> asymmetricKeyRepository.findById(expiring.getId()).isPresent()), is(false));
         assertThat(inTransaction(() -> symmetricKeyRepository.findById(symmetricKeyId).isPresent()), is(false));
         assertThat(inTransaction(() -> certificateRepository.findById(expiring.getId()).isPresent()), is(true));
+        final var expiringResponderIds = inTransaction(() -> certificateRepository
+                .listByIssuerCertificateIdAndType(expiring.getId(), CertificateType.OCSP_RESPONDER)).stream()
+                .map(Certificate::getId)
+                .toList();
+        assertThat(expiringResponderIds.size(), is(1));
         final var destroyed = auditEntries(AuditLog.ACTION_CERTIFICATE_KEY_DESTROYED);
-        assertThat(destroyed.stream().map(AuditLog::getEntityId).toList(), contains(expiring.getId()));
+        assertThat(destroyed.stream().map(AuditLog::getEntityId).toList(),
+                contains(expiring.getId(), expiringResponderIds.getFirst()));
         assertThat(destroyed.getFirst().getActorRole(), is(AuditLog.ActorRole.SYSTEM));
         assertThat(verifiedResult(signedBefore), is(Result.VALID));
         assertThat(inTransaction(() -> keyVault.loadPrivateKey(successorId)), is(notNullValue()));

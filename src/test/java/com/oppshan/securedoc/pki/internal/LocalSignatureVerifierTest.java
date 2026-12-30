@@ -305,7 +305,7 @@ class LocalSignatureVerifierTest {
         leafKeyPair = certificateAuthority.generateKeyPair();
         final var certificate = certificateAuthority.issueLeaf(leafKeyPair.getPublic(),
                 SubjectNames.leaf("Barangay San Roque", "REQ-2026-0001", APPROVER), intermediateKeyPair.getPrivate(),
-                certificateOf(intermediate), leafNotBefore, leafNotBefore.plusSeconds(86_400), REVOCATION_LIST);
+                certificateOf(intermediate), leafNotBefore, leafNotBefore.plusSeconds(86_400), REVOCATION_LIST, null);
         leaf.setCertificatePem(PemEncoding.encode(certificate));
         return verifyRequest(signature(), signedAt);
     }
@@ -330,7 +330,7 @@ class LocalSignatureVerifierTest {
     private X509Certificate leafCertificate(KeyPair keyPair) {
         return certificateAuthority.issueLeaf(keyPair.getPublic(),
                 SubjectNames.leaf("Barangay San Roque", "REQ-2026-0001", APPROVER), intermediateKeyPair.getPrivate(),
-                certificateOf(intermediate), SIGNED_AT, INTERMEDIATE_NOT_AFTER, REVOCATION_LIST);
+                certificateOf(intermediate), SIGNED_AT, INTERMEDIATE_NOT_AFTER, REVOCATION_LIST, null);
     }
 
     private static X509Certificate certificateOf(Certificate row) {

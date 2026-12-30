@@ -136,7 +136,7 @@ class DetachedCmsVerifierTest {
     private X509Certificate issueLeaf(KeyPair keyPair) {
         return certificateAuthority.issueLeaf(keyPair.getPublic(),
                 SubjectNames.leaf("Barangay San Roque", "REQ-2026-0001", "Maria Santos"),
-                intermediateKeyPair.getPrivate(), intermediateCertificate, NOT_BEFORE, NOT_AFTER, REVOCATION_LIST);
+                intermediateKeyPair.getPrivate(), intermediateCertificate, NOT_BEFORE, NOT_AFTER, REVOCATION_LIST, null);
     }
 
     /**

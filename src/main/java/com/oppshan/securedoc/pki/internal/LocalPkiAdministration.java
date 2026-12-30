@@ -4,6 +4,7 @@ import com.oppshan.securedoc.pki.api.CertificateRenewal;
 import com.oppshan.securedoc.pki.api.CertificateSummary;
 import com.oppshan.securedoc.pki.api.CertificateType;
 import com.oppshan.securedoc.pki.api.KeyDestruction;
+import com.oppshan.securedoc.pki.api.OcspResponderRenewal;
 import com.oppshan.securedoc.pki.api.PkiAdministration;
 import com.oppshan.securedoc.pki.api.PkiException;
 import com.oppshan.securedoc.pki.api.PkiStatus;
@@ -32,6 +33,8 @@ public class LocalPkiAdministration implements PkiAdministration {
     private final PlatformRoot platformRoot;
     private final IntermediateIssuer intermediateIssuer;
     private final IntermediateLifecycle intermediateLifecycle;
+    private final OcspResponderIssuer ocspResponderIssuer;
+    private final OcspResponderLifecycle ocspResponderLifecycle;
     private final KeyVault keyVault;
     private final Logger logger;
 
@@ -40,12 +43,16 @@ public class LocalPkiAdministration implements PkiAdministration {
                                   PlatformRoot platformRoot,
                                   IntermediateIssuer intermediateIssuer,
                                   IntermediateLifecycle intermediateLifecycle,
+                                  OcspResponderIssuer ocspResponderIssuer,
+                                  OcspResponderLifecycle ocspResponderLifecycle,
                                   KeyVault keyVault,
                                   Logger logger) {
         this.certificateRepository = certificateRepository;
         this.platformRoot = platformRoot;
         this.intermediateIssuer = intermediateIssuer;
         this.intermediateLifecycle = intermediateLifecycle;
+        this.ocspResponderIssuer = ocspResponderIssuer;
+        this.ocspResponderLifecycle = ocspResponderLifecycle;
         this.keyVault = keyVault;
         this.logger = logger;
     }
@@ -72,6 +79,7 @@ public class LocalPkiAdministration implements PkiAdministration {
 
         final var now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         final var intermediate = intermediateIssuer.issue(root, organizationId, organizationName, now);
+        ocspResponderIssuer.issue(intermediate, now);
 
         logger.debugf("Set up signing for organization %s with intermediate %s", organizationId, intermediate.getId());
         return intermediate.toSummary(now);
@@ -144,13 +152,31 @@ public class LocalPkiAdministration implements PkiAdministration {
     }
 
     @Override
+    public List<OcspResponderRenewal> renewOcspResponders(Instant now) {
+        if (!keyVault.isConfigured()) {
+            logger.warn("No PKI master key, so no OCSP responder can be issued");
+            return List.of();
+        }
+        final var moment = now.truncatedTo(ChronoUnit.SECONDS);
+        final var renewals = new ArrayList<OcspResponderRenewal>();
+        for (final var intermediateId : ocspResponderLifecycle.listValidIntermediateIds(moment)) {
+            try {
+                ocspResponderLifecycle.ensureResponder(intermediateId, moment).ifPresent(renewals::add);
+            } catch (RuntimeException exception) {
+                logger.errorf(exception, "Could not issue an OCSP responder for intermediate %s", intermediateId);
+            }
+        }
+        return List.copyOf(renewals);
+    }
+
+    @Override
     public List<KeyDestruction> destroyExpiredKeys(Instant now) {
         final var destructions = new ArrayList<KeyDestruction>();
-        for (final var intermediateId : intermediateLifecycle.listExpiredKeyHolderIds(now)) {
+        for (final var certificateId : intermediateLifecycle.listExpiredKeyHolderIds(now)) {
             try {
-                intermediateLifecycle.destroyKey(intermediateId, now).ifPresent(destructions::add);
+                intermediateLifecycle.destroyKey(certificateId, now).ifPresent(destructions::add);
             } catch (RuntimeException exception) {
-                logger.errorf(exception, "Could not delete the private key of intermediate %s", intermediateId);
+                logger.errorf(exception, "Could not delete the private key of certificate %s", certificateId);
             }
         }
         return List.copyOf(destructions);
@@ -176,12 +202,14 @@ public class LocalPkiAdministration implements PkiAdministration {
 
     /**
      * A leaf or intermediate of this organization. The root belongs to no
-     * organization, so it never matches.
+     * organization, and an OCSP responder is internal and never revoked, so
+     * neither matches.
      */
     private Optional<Certificate> findOwnCertificate(UUID organizationId, UUID certificateId) {
         return certificateRepository.findById(certificateId)
                 .filter(certificate -> organizationId.equals(certificate.getOrganizationId()))
-                .filter(certificate -> certificate.getCertificateType() != CertificateType.ROOT);
+                .filter(certificate -> certificate.getCertificateType() == CertificateType.LEAF
+                        || certificate.getCertificateType() == CertificateType.INTERMEDIATE);
     }
 
     private static void requireNotRevoked(Certificate certificate) {
@@ -200,7 +228,7 @@ public class LocalPkiAdministration implements PkiAdministration {
             case LEAF -> revokeRequest.reason() == RevocationReason.PRIVILEGE_WITHDRAWN
                     && revokeRequest.compromisedAt() == null;
             case INTERMEDIATE -> revokeRequest.reason() == RevocationReason.KEY_COMPROMISE;
-            case ROOT -> false;
+            case ROOT, OCSP_RESPONDER -> false;
         };
         if (!fits) {
             throw new PkiException(PkiException.Code.REASON_NOT_ALLOWED,

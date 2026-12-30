@@ -83,7 +83,8 @@ class LocalDocumentSignerTest {
     @BeforeEach
     void setUpSigner() {
         signer = new LocalDocumentSigner(certificateRepository, certificateAuthority, new DetachedCmsSigner(),
-                crlDistributionPoints, keyVault, Logger.getLogger(LocalDocumentSignerTest.class));
+                crlDistributionPoints, new OcspAddress(PUBLIC_BASE_URL), keyVault,
+                Logger.getLogger(LocalDocumentSignerTest.class));
         organizationId = UUID.randomUUID();
         root = rootRow();
         intermediateKeyPair = certificateAuthority.generateKeyPair();

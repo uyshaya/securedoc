@@ -1,13 +1,13 @@
 package com.oppshan.securedoc.pki.api;
 
 /**
- * Tier of a certificate in an organization's chain.
+ * Kind of certificate in the chain.
  */
 public enum CertificateType {
 
     /**
-     * Self-signed trust anchor. Its private key exists only in the owner's
-     * backup.
+     * The SecureDoc root: the self-signed trust anchor of the whole
+     * platform, signing intermediates and its revocation list.
      */
     ROOT,
 
@@ -19,5 +19,12 @@ public enum CertificateType {
     /**
      * Signed by the intermediate; one per signed document.
      */
-    LEAF
+    LEAF,
+
+    /**
+     * Signed by the intermediate; its key signs OCSP answers about the
+     * intermediate's certificates. Short-lived, never revoked: it carries
+     * {@code id-pkix-ocsp-nocheck}.
+     */
+    OCSP_RESPONDER
 }

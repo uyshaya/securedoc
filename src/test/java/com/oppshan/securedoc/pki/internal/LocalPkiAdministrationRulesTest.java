@@ -4,6 +4,7 @@ import com.oppshan.securedoc.pki.api.CertificateRenewal;
 import com.oppshan.securedoc.pki.api.CertificateStatus;
 import com.oppshan.securedoc.pki.api.CertificateType;
 import com.oppshan.securedoc.pki.api.KeyDestruction;
+import com.oppshan.securedoc.pki.api.OcspResponderRenewal;
 import com.oppshan.securedoc.pki.api.PkiException;
 import com.oppshan.securedoc.pki.api.Revocation;
 import com.oppshan.securedoc.pki.api.RevocationReason;
@@ -77,6 +78,12 @@ class LocalPkiAdministrationRulesTest {
     @Mock
     private IntermediateLifecycle intermediateLifecycle;
 
+    @Mock
+    private OcspResponderIssuer ocspResponderIssuer;
+
+    @Mock
+    private OcspResponderLifecycle ocspResponderLifecycle;
+
     @Captor
     private ArgumentCaptor<Certificate> insertedCertificateCaptor;
 
@@ -88,7 +95,8 @@ class LocalPkiAdministrationRulesTest {
         final var intermediateIssuer = new IntermediateIssuer(certificateRepository, certificateAuthority,
                 crlDistributionPoints, keyVault);
         administration = new LocalPkiAdministration(certificateRepository, platformRoot, intermediateIssuer,
-                intermediateLifecycle, keyVault, Logger.getLogger(LocalPkiAdministrationRulesTest.class));
+                intermediateLifecycle, ocspResponderIssuer, ocspResponderLifecycle, keyVault,
+                Logger.getLogger(LocalPkiAdministrationRulesTest.class));
         organizationId = UUID.randomUUID();
         given(certificateRepository.listActiveByOrganizationIdAndType(organizationId, CertificateType.INTERMEDIATE))
                 .willReturn(List.of());
@@ -253,6 +261,24 @@ class LocalPkiAdministrationRulesTest {
             assertThat(certificate.getBasicConstraints(), is(0));
             assertThat(summary.id(), is(inserted.getId()));
             assertThat(summary.status(), is(CertificateStatus.VALID));
+        }
+
+        @Test
+        void setUp_issuesTheNewIntermediatesOcspResponderAtTheSameMoment() {
+            givenRoot(Instant.parse("2046-01-01T00:00:00Z"));
+
+            administration.setUp(organizationId, ORGANIZATION_NAME);
+
+            final var inserted = insertedIntermediate();
+            then(ocspResponderIssuer).should().issue(inserted, inserted.getNotBefore());
+        }
+
+        @Test
+        void setUp_whenTheResponderCantBeIssued_fails() {
+            givenRoot(Instant.parse("2046-01-01T00:00:00Z"));
+            given(ocspResponderIssuer.issue(any(), any())).willThrow(new IllegalStateException("key won't store"));
+
+            assertThrows(IllegalStateException.class, () -> administration.setUp(organizationId, ORGANIZATION_NAME));
         }
 
         @Test
@@ -432,6 +458,16 @@ class LocalPkiAdministrationRulesTest {
         }
 
         @Test
+        void revoke_refusesAnOcspResponderAsUnknown() {
+            final var responder = givenStored(intermediateRow(daysFromNow(-1), daysFromNow(89))
+                    .setCertificateType(CertificateType.OCSP_RESPONDER));
+
+            assertRevokeRefused(new RevokeRequest(organizationId, responder.getId(),
+                    RevocationReason.KEY_COMPROMISE, revokedAt, revokedAt), PkiException.Code.UNKNOWN_CERTIFICATE);
+            then(certificateRepository).should(never()).revoke(any(), any(), any(), any());
+        }
+
+        @Test
         void revoke_refusesAnotherOrganizationsCertificateAsUnknown() {
             final var leaf = givenStored(leafRow(UUID.randomUUID()));
 
@@ -597,6 +633,40 @@ class LocalPkiAdministrationRulesTest {
         }
 
         @Test
+        void renewOcspResponders_ensuresEachValidIntermediatesResponderAtTheWholeSecond() {
+            final var firstId = UUID.randomUUID();
+            final var secondId = UUID.randomUUID();
+            final var first = responderRenewal(firstId);
+            given(ocspResponderLifecycle.listValidIntermediateIds(wholeSecond)).willReturn(List.of(firstId, secondId));
+            given(ocspResponderLifecycle.ensureResponder(firstId, wholeSecond)).willReturn(Optional.of(first));
+            given(ocspResponderLifecycle.ensureResponder(secondId, wholeSecond)).willReturn(Optional.empty());
+
+            assertThat(administration.renewOcspResponders(now), contains(first));
+        }
+
+        @Test
+        void renewOcspResponders_carriesOnPastOneThatFails() {
+            final var failingId = UUID.randomUUID();
+            final var nextId = UUID.randomUUID();
+            final var next = responderRenewal(nextId);
+            given(ocspResponderLifecycle.listValidIntermediateIds(wholeSecond)).willReturn(List.of(failingId, nextId));
+            given(ocspResponderLifecycle.ensureResponder(failingId, wholeSecond))
+                    .willThrow(new IllegalStateException("database hiccup"));
+            given(ocspResponderLifecycle.ensureResponder(nextId, wholeSecond)).willReturn(Optional.of(next));
+
+            assertThat(administration.renewOcspResponders(now), contains(next));
+        }
+
+        @Test
+        void renewOcspResponders_withoutMasterKey_issuesNothing() {
+            given(keyVault.isConfigured()).willReturn(false);
+
+            assertThat(administration.renewOcspResponders(now), is(empty()));
+            then(ocspResponderLifecycle).should(never()).listValidIntermediateIds(any());
+            then(ocspResponderLifecycle).should(never()).ensureResponder(any(), any());
+        }
+
+        @Test
         void destroyExpiredKeys_needsNoMasterKey() {
             given(keyVault.isConfigured()).willReturn(false);
             final var expiredId = UUID.randomUUID();
@@ -632,6 +702,13 @@ class LocalPkiAdministrationRulesTest {
             assertThat(intermediates.get(0).status(), is(CertificateStatus.VALID));
             assertThat(intermediates.get(1).status(), is(CertificateStatus.RETIRED));
             assertThat(intermediates.get(1).retiredAt(), is(retiredAt));
+        }
+
+        private OcspResponderRenewal responderRenewal(UUID intermediateId) {
+            final var issued = intermediateRow(daysFromNow(0), daysFromNow(90))
+                    .setCertificateType(CertificateType.OCSP_RESPONDER)
+                    .toSummary(Instant.now());
+            return new OcspResponderRenewal(organizationId, intermediateId, issued, null);
         }
 
         private CertificateRenewal renewal() {
